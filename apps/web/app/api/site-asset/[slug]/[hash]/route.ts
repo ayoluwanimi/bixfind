@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { readStoredImage } from '@/lib/site-assets'
+import { firstStoredImage, readStoredImage } from '@/lib/site-assets'
 
 interface RouteParams {
   params: Promise<{ slug: string; hash: string }>
@@ -32,13 +32,19 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       .single()
 
     const image = data ? readStoredImage(data, hash) : null
-    if (!image) return notFound()
+    // A hash can go stale between the page render and this request. Rather than
+    // return nothing and leave a site without its picture, serve the row's
+    // current image and make sure that answer is never cached.
+    const fallback = image || !data ? null : firstStoredImage(data)
+    const found = image ?? fallback
+    if (!found) return notFound()
 
-    return new Response(image.body, {
+    return new Response(found.body, {
       headers: {
-        'Content-Type': image.mime,
-        'Content-Length': String(image.body.size),
-        'Cache-Control': 'public, max-age=31536000, immutable',
+        'Content-Type': found.mime,
+        'Content-Length': String(found.body.size),
+        'Cache-Control': image ? 'public, max-age=31536000, immutable' : 'no-store',
+        ...(image ? {} : { 'X-Image-Fallback': '1' }),
       },
     })
   } catch {

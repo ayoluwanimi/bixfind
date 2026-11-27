@@ -37,19 +37,35 @@ export function inlineImageUrls<T>(value: T, slug: string): T {
  * blocks is written as JSON text by the publisher, so JSON strings are
  * searched as well as objects.
  */
-export function readStoredImage(row: unknown, hash: string): { body: Blob; mime: string } | null {
+export function readStoredImage(row: unknown, hash: string): StoredImage | null {
   const dataUrl = locate(row, hash)
-  if (!dataUrl) return null
+  return dataUrl ? toImage(dataUrl) : null
+}
 
+/**
+ * The row's own picture, whatever its hash. Used when a page asks for an image
+ * that has since been replaced, so a stale page shows the provider's current
+ * photo instead of an empty hero.
+ */
+export function firstStoredImage(row: unknown): StoredImage | null {
+  const dataUrl = locate(row)
+  return dataUrl ? toImage(dataUrl) : null
+}
+
+interface StoredImage {
+  body: Blob
+  mime: string
+}
+
+function toImage(dataUrl: string): StoredImage {
   const mime = dataUrl.match(INLINE_IMAGE)?.[1].toLowerCase() ?? 'application/octet-stream'
   const bytes = Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64')
-
   return { body: new Blob([bytes], { type: mime }), mime }
 }
 
-function locate(value: unknown, hash: string): string | null {
+function locate(value: unknown, hash?: string): string | null {
   if (typeof value === 'string') {
-    if (INLINE_IMAGE.test(value)) return hashOf(value) === hash ? value : null
+    if (INLINE_IMAGE.test(value)) return hash ? (hashOf(value) === hash ? value : null) : value
     const text = value.trim()
     if (text[0] === '[' || text[0] === '{') {
       try {
