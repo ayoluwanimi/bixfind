@@ -4,13 +4,19 @@ import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import type { Metadata } from 'next'
 import { getBaseUrl } from '@/lib/seo'
-import { isInlineImage, rewriteInlineImages, siteAssetUrl } from '@/lib/site-assets'
+import { inlineImageUrl, inlineImageUrls } from '@/lib/site-assets'
 import MobileNav from './mobile-nav'
 
 function formatPrice(n: unknown): string {
   const num = Number(n)
   if (!num && num !== 0) return ''
   return '₦' + num.toLocaleString('en-NG')
+}
+
+/** Asset URLs are relative, but metadata and JSON-LD need an absolute one. */
+function absoluteUrl(value: string): string {
+  if (!value) return ''
+  return value.startsWith('http') ? value : `${getBaseUrl()}${value}`
 }
 
 interface PageProps {
@@ -247,13 +253,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
   const rawOgImage =
     seo.ogImage || site.banner_url || (hero.backgroundType === 'image' ? hero.backgroundImage : '') || undefined
-  // Social crawlers cannot read a data URL, and repeating one here doubled the
-  // page weight. Inline images get an absolute, fetchable URL instead.
-  const ogImage = rawOgImage
-    ? isInlineImage(rawOgImage)
-      ? `${getBaseUrl()}${siteAssetUrl(String(rawOgImage), slug)}`
-      : String(rawOgImage)
-    : undefined
+  // A crawler cannot fetch a data URL, so an inline image becomes an absolute
+  // asset URL here instead of being repeated into the head.
+  const ogImage = absoluteUrl(inlineImageUrl(rawOgImage, slug)) || undefined
 
   const title = seo.title || `${businessName} | Bixfind`
   const ogDescription =
@@ -332,18 +334,14 @@ export default async function PublicProfilePage({ params }: PageProps) {
     blocks = overlayProviderData(blocks, site, provider)
   }
 
-  // Inline images are served from a cacheable URL, and the row is trimmed of
-  // its own block payload, so the browser is not sent the same megabytes twice.
-  blocks = rewriteInlineImages(blocks, slug)
+  // Inline images become cacheable URLs and the row loses its block payload,
+  // so the browser is not sent the same bytes twice. logo_url and banner_url
+  // are rewritten by the deep copy below.
+  blocks = inlineImageUrls(blocks, slug)
   const visibleBlocks = blocks.filter((b: any) => b.visible)
-  const logoUrl = siteAssetUrl(site.logo_url || provider?.logo_url || '', slug)
-  const siteForRender = {
-    ...site,
-    blocks: null,
-    logo_url: logoUrl,
-    banner_url: siteAssetUrl(site.banner_url, slug),
-  }
-  const providerForRender = provider ? { ...provider, logo_url: logoUrl } : provider
+  const logoUrl = inlineImageUrl(site.logo_url || provider?.logo_url, slug)
+  const siteForRender = inlineImageUrls({ ...site, blocks: null }, slug)
+  const providerForRender = provider ? inlineImageUrls(provider, slug) : provider
   const websiteForNav = {
     logo_url: logoUrl,
     business_name: businessName,
@@ -358,7 +356,7 @@ export default async function PublicProfilePage({ params }: PageProps) {
     '@id': siteUrl,
     name: businessName,
     ...(site.tagline || site.hero_tagline || provider?.description ? { description: site.tagline || site.hero_tagline || provider?.description } : {}),
-    ...(logoUrl ? { image: logoUrl.startsWith('http') ? logoUrl : `${getBaseUrl()}${logoUrl}` } : {}),
+    ...(logoUrl ? { image: absoluteUrl(logoUrl) } : {}),
     ...((site.phone || provider?.business_phone || site.email || provider?.business_email) ? { telephone: site.phone || provider?.business_phone, email: site.email || provider?.business_email } : {}),
     ...((site.address || provider?.address || provider?.city || provider?.state) ? { address: { '@type': 'PostalAddress', streetAddress: site.address || provider?.address, addressLocality: provider?.city, addressRegion: provider?.state, addressCountry: 'NG' } } : {}),
     url: siteUrl,

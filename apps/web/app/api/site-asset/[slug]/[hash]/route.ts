@@ -1,47 +1,47 @@
 import type { NextRequest } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { findInlineImage, inlineImageMime } from '@/lib/site-assets'
+import { readStoredImage } from '@/lib/site-assets'
 
 interface RouteParams {
   params: Promise<{ slug: string; hash: string }>
 }
 
+const notFound = () => new Response('Not found', { status: 404 })
+
 /**
- * Serves an image that a provider uploaded into their website content and that
- * is stored as a base64 data URL inside the mini_websites row. The URL is
- * content addressed, so the response can be cached forever.
+ * Serves a provider photo that is stored as a base64 data URL inside their
+ * website row. The URL is content addressed, so the response is cached
+ * forever and a changed photo always gets a new URL.
+ *
+ * The columns below are exactly the ones the public page turns into asset
+ * URLs: keep the two in step or a page can reference an image this route
+ * cannot find.
  */
 export async function GET(_request: NextRequest, { params }: RouteParams) {
   const { slug, hash } = await params
 
-  if (!/^[a-f0-9]{24}$/.test(hash)) {
-    return new Response('Not found', { status: 404 })
-  }
+  if (!/^[a-f0-9]{24}$/.test(hash)) return notFound()
 
   try {
     const admin = createAdminClient()
     const { data } = await admin
       .from('mini_websites')
-      .select('*')
+      .select('logo_url, banner_url, blocks, providers(logo_url)')
       .eq('slug', slug)
       .limit(1)
       .single()
 
-    if (!data) return new Response('Not found', { status: 404 })
+    const image = data ? readStoredImage(data, hash) : null
+    if (!image) return notFound()
 
-    const dataUrl = findInlineImage(data, hash)
-    if (!dataUrl) return new Response('Not found', { status: 404 })
-
-    const bytes = Buffer.from(dataUrl.slice(dataUrl.indexOf(',') + 1), 'base64')
-
-    return new Response(new Uint8Array(bytes), {
+    return new Response(image.body, {
       headers: {
-        'Content-Type': inlineImageMime(dataUrl),
-        'Content-Length': String(bytes.length),
+        'Content-Type': image.mime,
+        'Content-Length': String(image.body.size),
         'Cache-Control': 'public, max-age=31536000, immutable',
       },
     })
   } catch {
-    return new Response('Not found', { status: 404 })
+    return notFound()
   }
 }

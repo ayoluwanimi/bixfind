@@ -1,7 +1,6 @@
 import { cache } from 'react'
 import { getProviderTheme, ProviderThemeProvider } from '@bixfind/core'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { rewriteInlineImages } from '@/lib/site-assets'
 
 /**
  * Only the fields the theme needs. The previous version fetched the entire
@@ -19,7 +18,7 @@ const getThemeData = cache(async (slug: string) => {
       .limit(1)
       .single()
 
-    return data ? rewriteInlineImages(data, slug) : null
+    return data
   } catch {
     return null
   }
