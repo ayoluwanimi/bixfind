@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 
 const INLINE_IMAGE = /^data:(image\/[a-z0-9.+-]+);base64,/i
 
-export function isInlineImage(value: unknown): value is string {
+export function isInlineImage(value: unknown): boolean {
   return typeof value === 'string' && INLINE_IMAGE.test(value)
 }
 
@@ -53,7 +53,20 @@ export function findInlineImage(row: unknown, hash: string): string | null {
   const walk = (value: unknown) => {
     if (found || value == null) return
     if (typeof value === 'string') {
-      if (isInlineImage(value) && inlineImageHash(value) === hash) found = value
+      if (isInlineImage(value)) {
+        if (inlineImageHash(value) === hash) found = value
+        return
+      }
+      // blocks, services, custom_colors and draft_blocks are stored as JSON
+      // text, so the image is inside a string rather than an object.
+      const trimmed = value.trim()
+      if (trimmed.length > 1 && (trimmed[0] === '[' || trimmed[0] === '{')) {
+        try {
+          walk(JSON.parse(trimmed))
+        } catch {
+          // not JSON, nothing to descend into
+        }
+      }
       return
     }
     if (Array.isArray(value)) {
