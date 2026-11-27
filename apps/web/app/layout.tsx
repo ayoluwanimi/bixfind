@@ -7,6 +7,7 @@ import InactivityProvider from '@/components/InactivityProvider'
 import { Providers } from '@/components/Providers'
 import NetworkStatus from '@/components/NetworkStatus'
 import ReferralCapture from '@/components/ReferralCapture'
+import SiteAnalytics from '@/components/SiteAnalytics'
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://bixfind.indevs.in'
 
@@ -68,6 +69,7 @@ export default function RootLayout({
           Reg no: 9491480
         </div>
         <Providers>
+          <SiteAnalytics />
           <ReferralCapture />
           <NotificationProvider>
             <ChatProviderWrapper>
