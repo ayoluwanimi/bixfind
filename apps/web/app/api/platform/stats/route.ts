@@ -32,7 +32,7 @@ export async function GET() {
       .select('rating')
       .not('rating', 'is', null)
 
-    let avgRating = '4.9'
+    let avgRating = '0.0'
     if (reviews && reviews.length > 0) {
       const sum = reviews.reduce((acc: number, r: any) => acc + (r.rating || 0), 0)
       avgRating = (sum / reviews.length).toFixed(1)

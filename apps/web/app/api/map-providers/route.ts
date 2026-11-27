@@ -34,7 +34,8 @@ export async function GET(request: Request) {
     const { data, error } = await query
 
     if (error) {
-      return NextResponse.json({ providers: [], total: 0, debug: error.message }, { status: 200 })
+      console.error('map-providers query failed:', error.message)
+      return NextResponse.json({ providers: [], total: 0 }, { status: 200 })
     }
 
     let providers = (data || []).map((p: any) => ({

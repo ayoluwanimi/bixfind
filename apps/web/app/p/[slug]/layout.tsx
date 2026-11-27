@@ -1,17 +1,29 @@
+import { cache } from 'react'
 import { getProviderTheme, ProviderThemeProvider } from '@bixfind/core'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { rewriteInlineImages } from '@/lib/site-assets'
 
-async function getWebsiteData(slug: string) {
+/**
+ * Only the fields the theme needs. The previous version fetched the entire
+ * website row over HTTP and handed it to a client provider, which put the
+ * stored base64 images into the browser payload on every page view.
+ */
+const getThemeData = cache(async (slug: string) => {
   try {
-    const res = await fetch(`${process.env.NEXT_PUBLIC_APP_URL || 'https://bixfind.indevs.in'}/api/mini-websites?slug=${encodeURIComponent(slug)}`, {
-      next: { revalidate: 60 },
-    })
-    if (res.ok) {
-      const data = await res.json()
-      return data.data || data
-    }
-  } catch {}
-  return null
-}
+    const admin = createAdminClient()
+    const { data } = await admin
+      .from('mini_websites')
+      .select('slug, template_id, font_pair_id, density, palette_id, custom_colors')
+      .eq('slug', slug)
+      .eq('is_published', true)
+      .limit(1)
+      .single()
+
+    return data ? rewriteInlineImages(data, slug) : null
+  } catch {
+    return null
+  }
+})
 
 export default async function PublicProfileLayout({
   children,
@@ -21,7 +33,7 @@ export default async function PublicProfileLayout({
   params: Promise<{ slug: string }>
 }) {
   const { slug } = await params
-  const website = await getWebsiteData(slug)
+  const website = await getThemeData(slug)
   const theme = getProviderTheme(website)
 
   return (
