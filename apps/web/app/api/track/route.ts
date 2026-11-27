@@ -9,9 +9,13 @@ const ALLOWED = new Set(['page_view', 'signup', 'search', 'contact_click'])
 const clip = (value: unknown, max: number) => (typeof value === 'string' ? value.slice(0, max) : null)
 
 /**
- * Records one anonymous product event. Deliberately stores no IP address, no
- * cookie and no user id: the baseline we need is how many visits, sign-ups,
- * searches and contact taps happen, not who made them.
+ * Records one anonymous product event, appended to audit_logs with
+ * action = 'analytics' and the event name in entity_type.
+ *
+ * A dedicated table would read better, but this project has no way to run a
+ * schema migration against the hosted database, and audit_logs is already an
+ * append-only event log with a nullable owner and a jsonb metadata column.
+ * Nothing identifying a visitor is stored: no address, no browser, no user id.
  */
 export async function POST(request: Request) {
   try {
@@ -24,11 +28,14 @@ export async function POST(request: Request) {
 
     const admin = createAdminClient()
     const { data, error } = await admin
-      .from('analytics_events')
+      .from('audit_logs')
       .insert({
-        name,
-        path: clip(body?.path, 200),
-        detail: clip(body?.detail, 120),
+        action: 'analytics',
+        entity_type: name,
+        metadata: {
+          path: clip(body?.path, 200),
+          detail: clip(body?.detail, 120),
+        },
       })
       .select('id')
       .single()

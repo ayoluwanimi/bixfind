@@ -44,16 +44,6 @@ const MIGRATION_SQL = [
   "ALTER TABLE mini_websites ADD COLUMN IF NOT EXISTS social_tiktok text",
   "ALTER TABLE mini_websites ADD COLUMN IF NOT EXISTS social_linkedin text",
   "ALTER TABLE mini_websites ADD COLUMN IF NOT EXISTS social_youtube text",
-  // First-party product analytics baseline
-  `CREATE TABLE IF NOT EXISTS public.analytics_events (
-    id uuid primary key default gen_random_uuid(),
-    name text not null,
-    path text,
-    detail text,
-    created_at timestamptz not null default now()
-  )`,
-  "CREATE INDEX IF NOT EXISTS idx_analytics_events_name_time ON public.analytics_events (name, created_at DESC)",
-  "ALTER TABLE public.analytics_events ENABLE ROW LEVEL SECURITY",
 ]
 
 export async function POST() {
