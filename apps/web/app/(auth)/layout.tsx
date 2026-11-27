@@ -4,10 +4,10 @@ import { motion } from 'framer-motion'
 import { Shield, Star, Calendar, Headphones } from 'lucide-react'
 
 const features = [
-  { icon: Shield, title: 'Trusted Providers', description: 'All service providers are verified and vetted' },
-  { icon: Star, title: 'Verified Reviews', description: 'Real reviews from real customers' },
-  { icon: Calendar, title: 'Easy Booking', description: 'Book services in just a few clicks' },
-  { icon: Headphones, title: '24/7 Support', description: "We're here to help anytime" },
+  { icon: Shield, title: 'Provider websites', description: 'Every business gets a free site on Bixfind' },
+  { icon: Star, title: 'Reviews', description: 'Read what customers say before you choose' },
+  { icon: Calendar, title: 'Direct contact', description: 'Call or message a provider yourself' },
+  { icon: Headphones, title: 'Free to join', description: 'Create an account in about a minute' },
 ]
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
@@ -81,18 +81,10 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.8, duration: 0.5 }}
           >
-            <p className="text-blue-200/70 text-sm italic leading-relaxed">
-              &ldquo;Bixfind made it so easy to find a plumber near me. The whole process was seamless from booking to completion. Highly recommended!&rdquo;
+            <p className="text-blue-200/70 text-sm leading-relaxed">
+              Bixfind is in early access. Every business listed here created its own page, and
+              reviews appear only once a real customer leaves one.
             </p>
-            <div className="mt-4 flex items-center gap-3">
-              <div className="w-9 h-9 bg-gradient-to-br from-blue-400 to-purple-500 rounded-full flex items-center justify-center text-white text-xs font-bold">
-                SM
-              </div>
-              <div className="text-left">
-                <p className="text-white text-sm font-medium">Sarah M.</p>
-                <p className="text-blue-200/40 text-xs">Verified Customer</p>
-              </div>
-            </div>
           </motion.div>
         </motion.div>
       </div>
