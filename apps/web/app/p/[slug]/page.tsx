@@ -6,6 +6,7 @@ import type { Metadata } from 'next'
 import { getBaseUrl } from '@/lib/seo'
 import { inlineImageUrl, inlineImageUrls } from '@/lib/site-assets'
 import MobileNav from './mobile-nav'
+import { getPublishedSite } from './site-data'
 
 function formatPrice(n: unknown): string {
   const num = Number(n)
@@ -26,39 +27,28 @@ interface PageProps {
 // ─── Data ──────────────────────────────────────────────────────
 // Read-only fetch: this renderer NEVER writes to the database, so
 // visiting a provider site cannot mutate their content.
-async function getWebsiteData(slug: string) {
+async function getWebsiteData(slug: string): Promise<Record<string, any> | null> {
+  const data = await getPublishedSite(slug)
+  if (!data) return null
+
+  // Real reviews for this provider (read-only; empty when none exist)
+  let reviews: any[] = []
   try {
     const { createAdminClient } = await import('@/lib/supabase/admin')
     const admin = createAdminClient()
-    const { data, error } = await admin
-      .from('mini_websites')
-      .select('*, providers(business_name, business_phone, business_email, logo_url, address, city, state, description)')
-      .eq('slug', slug)
-      .eq('is_published', true)
-      .limit(1)
-      .single()
+    const provider = Array.isArray(data.providers) ? data.providers[0] : data.providers
+    if (provider) {
+      const { data: reviewRows } = await admin
+        .from('reviews')
+        .select('rating, title, body, created_at, is_verified')
+        .eq('provider_id', data.provider_id)
+        .order('created_at', { ascending: false })
+        .limit(6)
+      reviews = reviewRows || []
+    }
+  } catch {}
 
-    if (error || !data) return null
-
-    // Real reviews for this provider (read-only; empty when none exist)
-    let reviews: any[] = []
-    try {
-      const provider = Array.isArray(data.providers) ? data.providers[0] : data.providers
-      if (provider) {
-        const { data: reviewRows } = await admin
-          .from('reviews')
-          .select('rating, title, body, created_at, is_verified')
-          .eq('provider_id', data.provider_id)
-          .order('created_at', { ascending: false })
-          .limit(6)
-        reviews = reviewRows || []
-      }
-    } catch {}
-
-    return { ...data, reviews }
-  } catch {
-    return null
-  }
+  return { ...data, reviews }
 }
 
 function parseJsonArray(val: any): any[] {
@@ -340,7 +330,8 @@ export default async function PublicProfilePage({ params }: PageProps) {
   blocks = inlineImageUrls(blocks, slug)
   const visibleBlocks = blocks.filter((b: any) => b.visible)
   const logoUrl = inlineImageUrl(site.logo_url || provider?.logo_url, slug)
-  const siteForRender = inlineImageUrls({ ...site, blocks: null }, slug)
+  // Draft content is never rendered and must not travel to the browser.
+  const siteForRender = inlineImageUrls({ ...site, blocks: null, draft_blocks: null }, slug)
   const providerForRender = provider ? inlineImageUrls(provider, slug) : provider
   const websiteForNav = {
     logo_url: logoUrl,

@@ -45,7 +45,6 @@ export async function GET(request: Request) {
       lat: Number(p.latitude),
       lng: Number(p.longitude),
       address: p.address || [p.city, p.state].filter(Boolean).join(', '),
-      rating: 4.5,
       logo_url: p.logo_url || '',
       city: p.city || '',
       state: p.state || '',
