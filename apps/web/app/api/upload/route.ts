@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin'
+import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 
 export const runtime = 'nodejs'
@@ -51,10 +52,18 @@ const ALL_ALLOWED = [...IMAGE_TYPES, ...VIDEO_TYPES]
 
 export async function POST(request: Request) {
   try {
+    // Session identity — storage paths always belong to the signed-in user.
+    const supabase = await createClient()
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    if (authError || !user) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+    const userId = user.id
+
     const formData = await request.formData()
     const file = formData.get('file') as File | null
-    const userId = formData.get('userId') as string | null
-    const folder = formData.get('folder') as string || 'logos'
+    const requestedFolder = (formData.get('folder') as string | null)?.toLowerCase() || 'logos'
+    const folder = /^[a-z0-9-]{1,40}$/.test(requestedFolder) ? requestedFolder : 'logos'
 
     if (!file) {
       return NextResponse.json({ error: 'No file provided' }, { status: 400 })
@@ -73,7 +82,8 @@ export async function POST(request: Request) {
     const admin = createAdminClient()
     let buffer = Buffer.from(await file.arrayBuffer())
     let uploadType = file.type
-    let ext = file.name.split('.').pop() || (isVideo ? 'mp4' : 'png')
+    const rawExt = file.name.split('.').pop() || ''
+    let ext = /^[a-z0-9]{1,5}$/i.test(rawExt) ? rawExt.toLowerCase() : (isVideo ? 'mp4' : 'png')
 
     if (IMAGE_TYPES.includes(file.type) && file.type !== 'image/svg+xml' && file.type !== 'image/gif') {
       const compressed = await tryCompressImage(buffer, file.type)
@@ -83,7 +93,7 @@ export async function POST(request: Request) {
     }
 
     const storageFolder = isVideo ? 'videos' : 'images'
-    const fileName = `${folder}/${userId || 'anon'}/${Date.now()}.${ext}`
+    const fileName = `${folder}/${userId}/${Date.now()}.${ext}`
     const { error } = await admin.storage
       .from(storageFolder)
       .upload(fileName, buffer, { contentType: uploadType, upsert: false })

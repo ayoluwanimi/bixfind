@@ -1,6 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { noticeSearchEngines } from '@/lib/seo'
+import { persistInlineImages } from '@/lib/site-image-storage'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 
@@ -97,14 +98,22 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'This slug is already taken' }, { status: 409 })
     }
 
+    // Move any base64 photos out of the row and into storage. A picture that
+    // cannot be uploaded is left inline, where /api/site-asset still serves it.
+    const persisted = await persistInlineImages(
+      admin,
+      { blocks: d.blocks, logoUrl: d.logoUrl ?? null },
+      userId
+    )
+
     const publishedData: Record<string, any> = {
-      blocks: JSON.stringify(d.blocks),
+      blocks: JSON.stringify(persisted.value.blocks),
       template_id: d.templateId || 'minimal',
       palette_id: d.paletteId || 'ocean',
       font_pair_id: d.fontPairId || 'modern-sans',
       density: d.density || 'comfortable',
       custom_colors: d.customColors ? JSON.stringify(d.customColors) : null,
-      logo_url: d.logoUrl || null,
+      logo_url: persisted.value.logoUrl || null,
       is_published: true,
       published_at: now,
       updated_at: now,

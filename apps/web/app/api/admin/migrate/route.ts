@@ -1,7 +1,21 @@
 import { createAdminClient } from '@/lib/supabase/admin'
+import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 
 export const runtime = 'nodejs'
+
+/**
+ * This route executes DDL with the service-role key, so it must never be
+ * reachable anonymously. Only a signed-in admin may call it.
+ */
+async function requireAdmin(): Promise<NextResponse | null> {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const userType = user.user_metadata?.user_type || user.user_metadata?.role || ''
+  if (userType !== 'admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  return null
+}
 
 const MIGRATION_SQL = [
   // KYC columns for users
@@ -47,6 +61,9 @@ const MIGRATION_SQL = [
 ]
 
 export async function POST() {
+  const denied = await requireAdmin()
+  if (denied) return denied
+
   try {
     const admin = createAdminClient()
     const results: { sql: string; ok: boolean; error?: string }[] = []

@@ -65,7 +65,11 @@ export async function POST(request: Request) {
     }
 
     const normalizedEmail = email.toLowerCase().trim()
-    const effectiveUserType = role || userType || 'customer'
+    // Only these two roles may be self-assigned. Anything else (notably
+    // "admin") is ignored, because this role lands in user_metadata and the
+    // admin routes trust it.
+    const requestedType = String(role || userType || '').toLowerCase()
+    const effectiveUserType = requestedType === 'provider' ? 'provider' : 'customer'
     const metadata = {
       full_name: displayName,
       phone: phone || '',

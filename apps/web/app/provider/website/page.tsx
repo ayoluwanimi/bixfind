@@ -126,10 +126,8 @@ export default function ProviderWebsitePage() {
     }
     setLogoUploading(true)
     try {
-      const user = storage.getUser()
       const formData = new FormData()
       formData.append('file', file)
-      formData.append('userId', user?.id || 'anon')
       formData.append('folder', 'logos')
       const res = await fetch('/api/upload', { method: 'POST', body: formData })
       if (!res.ok) throw new Error('Upload failed')

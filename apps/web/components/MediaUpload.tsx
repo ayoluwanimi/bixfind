@@ -2,7 +2,6 @@
 
 import { useState, useRef } from 'react'
 import { Upload, X, Loader2, Image as ImageIcon, Film } from 'lucide-react'
-import { storage } from '@/lib/storage'
 import { toast } from 'sonner'
 
 interface MediaUploadProps {
@@ -133,11 +132,9 @@ export default function MediaUpload({ value, onChange, folder = 'products', labe
         processed = await compressVideo(file)
       }
 
-      const user = storage.getUser()
       const formData = new FormData()
       formData.append('file', processed)
       formData.append('folder', folder)
-      if (user?.id) formData.append('userId', user.id)
 
       const res = await fetch('/api/upload', { method: 'POST', body: formData })
       if (!res.ok) {
