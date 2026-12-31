@@ -1,5 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin'
-import { createClient } from '@/lib/supabase/server'
+import { isAdminUser, getSessionUser, serverError } from '@/lib/api-guard'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 
@@ -44,13 +44,7 @@ const websitePayloadSchema = z.object({
 
 /** Resolve the authenticated user from the Supabase session (server-side only). */
 async function getSessionUserId(): Promise<string | null> {
-  try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    return user?.id ?? null
-  } catch {
-    return null
-  }
+  return (await getSessionUser())?.id ?? null
 }
 
 // ─── GET: read draft or published site ─────────────────────────
@@ -70,10 +64,21 @@ export async function GET(request: Request) {
         .limit(1)
         .maybeSingle()
 
-      if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+      if (error) return serverError('website read', error, 'Failed to fetch website')
       if (!site) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
-      return NextResponse.json(shapeSite(site, mode === 'draft'))
+      // Drafts and unpublished sites are for their owner (or an admin) only.
+      if (!site.is_published || mode === 'draft') {
+        const viewer = await getSessionUser()
+        const owns = !!viewer && (site.user_id === viewer.id || site.provider_id === viewer.id)
+        if (!owns && !isAdminUser(viewer)) {
+          if (!site.is_published) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+          return NextResponse.json({ ...shapeSite(site, false), hasUnpublishedChanges: false })
+        }
+        return NextResponse.json(shapeSite(site, mode === 'draft'))
+      }
+
+      return NextResponse.json({ ...shapeSite(site, false), hasUnpublishedChanges: false })
     }
 
     // Owner access: draft/latest for the signed-in user (auth required)
@@ -88,7 +93,7 @@ export async function GET(request: Request) {
       .order('updated_at', { ascending: false })
       .limit(1)
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (error) return serverError('website read', error, 'Failed to fetch website')
 
     const site = data?.[0]
     if (!site) return NextResponse.json({ error: 'Not found' }, { status: 404 })
@@ -220,7 +225,7 @@ export async function POST(request: Request) {
       }
 
       const { error } = await admin.from('mini_websites').update(updateData).eq('id', row.id)
-      if (error) return NextResponse.json({ error: `Save failed: ${error.message}` }, { status: 500 })
+      if (error) return serverError('website save', error, 'Save failed. Please try again.')
       return NextResponse.json({ success: true, id: row.id })
     }
 
@@ -255,17 +260,16 @@ export async function POST(request: Request) {
         .eq('provider_id', userId)
         .select('id')
         .single()
-      if (error) return NextResponse.json({ error: `Save failed: ${error.message}` }, { status: 500 })
+      if (error) return serverError('website save', error, 'Save failed. Please try again.')
       return NextResponse.json({ success: true, id: created.id })
     }
 
     const { data: created, error } = await insertSiteIgnoringBadOwner(admin, createData)
 
-    if (error) return NextResponse.json({ error: `Save failed: ${error.message}` }, { status: 500 })
+    if (error) return serverError('website save', error, 'Save failed. Please try again.')
     return NextResponse.json({ success: true, id: created.id })
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err)
-    return NextResponse.json({ error: msg }, { status: 500 })
+    return serverError('website save', err, 'Save failed. Please try again.')
   }
 }
 

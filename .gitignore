@@ -65,3 +65,6 @@ apps/web/.vercel.bak2/
 # TS incremental build artifact
 apps/web/tsconfig.tsbuildinfo
 tsconfig.tsbuildinfo
+
+# Supabase CLI link state
+supabase/.temp/

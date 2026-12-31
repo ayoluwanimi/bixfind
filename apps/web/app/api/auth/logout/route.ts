@@ -1,14 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { getClientIp, serverError } from '@/lib/api-guard'
 import { NextResponse } from 'next/server'
-
-function getIp(request: Request): string {
-  const forwarded = request.headers.get('x-forwarded-for')
-  if (forwarded) return forwarded.split(',')[0].trim()
-  const realIp = request.headers.get('x-real-ip')
-  if (realIp) return realIp
-  return '0.0.0.0'
-}
 
 function getAdmin() {
   try {
@@ -29,7 +22,7 @@ export async function POST(request: Request) {
 
     if (error) {
       if (admin && user) {
-        const ip = getIp(request)
+        const ip = getClientIp(request)
         const { error: auditErr } = await admin.from('audit_logs').insert({
           action: 'logout_failed',
           profile_id: user.id,
@@ -42,11 +35,11 @@ export async function POST(request: Request) {
         })
         if (auditErr) console.error('audit log insert failed:', auditErr.message)
       }
-      return NextResponse.json({ error: error.message }, { status: 500 })
+      return NextResponse.json({ error: 'Failed to log out' }, { status: 500 })
     }
 
     if (admin && user) {
-      const ip = getIp(request)
+      const ip = getClientIp(request)
       const { error: auditErr } = await admin.from('audit_logs').insert({
         action: 'logout',
         profile_id: user.id,
@@ -62,7 +55,6 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true })
   } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error)
-    return NextResponse.json({ error: 'Failed to log out', detail: msg }, { status: 500 })
+    return serverError('logout', error, 'Failed to log out')
   }
 }

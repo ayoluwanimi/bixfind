@@ -1,62 +1,39 @@
-import { createClient } from '@/lib/supabase/server'
+import { UUID_RE, getClientIp, intParam, requireAdmin, safeFilterText, serverError } from '@/lib/api-guard'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { NextResponse } from 'next/server'
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-function getIp(request: Request): string {
-  const forwarded = request.headers.get('x-forwarded-for')
-  if (forwarded) return forwarded.split(',')[0].trim()
-  const realIp = request.headers.get('x-real-ip')
-  if (realIp) return realIp
-  return '0.0.0.0'
-}
-
-function getUserAgent(request: Request): string {
-  return request.headers.get('user-agent') || ''
-}
-
-/**
- * This route reads and writes audit rows with the service-role key, so the
- * caller's role must be exactly "admin". An account with no role is refused.
- */
-async function requireAdmin() {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return null
-  const meta = user.user_metadata || {}
-  const role = meta.user_type || meta.role || ''
-  return role === 'admin' ? user : null
-}
-
 export async function POST(request: Request) {
   try {
-    const user = await requireAdmin()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    const { user, denied } = await requireAdmin()
+    if (denied) return denied
 
     const body = await request.json()
-    const { action, userId, userName, details, ipAddress, userAgent } = body
-    if (!action || !userId) {
-      return NextResponse.json({ error: 'action and userId required' }, { status: 400 })
+    const action = String(body?.action || '').slice(0, 100)
+    const details = String(body?.details || '').slice(0, 2000)
+    if (!action) {
+      return NextResponse.json({ error: 'action required' }, { status: 400 })
     }
+    // Who did it comes from the session. The body only names the subject.
+    const subject = String(body?.userId || '').slice(0, 100)
+    const actorName = user.email || user.id
 
     const admin = createAdminClient()
     const { data, error } = await admin
       .from('audit_logs')
       .insert({
         action,
-        profile_id: UUID_RE.test(userId) ? userId : null,
+        profile_id: user.id,
         entity_type: 'auth',
-        entity_id: UUID_RE.test(userId) ? userId : null,
-        new_values: { details: details || '', userName: userName || '' },
-        ip_address: ipAddress || getIp(request),
-        user_agent: userAgent || getUserAgent(request),
-        metadata: { source: 'admin_dashboard', userName: userName || '', userIdentifier: userId },
+        entity_id: UUID_RE.test(subject) ? subject : null,
+        new_values: { details, userName: actorName },
+        ip_address: getClientIp(request),
+        user_agent: (request.headers.get('user-agent') || '').slice(0, 500),
+        metadata: { source: 'admin_dashboard', userName: actorName, userIdentifier: user.id, subject },
       })
       .select()
       .single()
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (error) return serverError('audit log insert', error, 'Failed to create audit log')
     return NextResponse.json({ data })
   } catch (err) {
     return NextResponse.json({ error: 'Failed to create audit log' }, { status: 500 })
@@ -65,14 +42,14 @@ export async function POST(request: Request) {
 
 export async function GET(request: Request) {
   try {
-    const user = await requireAdmin()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    const { denied } = await requireAdmin()
+    if (denied) return denied
 
     const { searchParams } = new URL(request.url)
-    const limit = Math.min(parseInt(searchParams.get('limit') || '100'), 500)
-    const offset = parseInt(searchParams.get('offset') || '0')
+    const limit = intParam(searchParams.get('limit'), 100, 1, 500)
+    const offset = intParam(searchParams.get('offset'), 0, 0, 1_000_000)
     const action = searchParams.get('action')
-    const search = searchParams.get('search')
+    const search = safeFilterText(searchParams.get('search') || '')
 
     const admin = createAdminClient()
     let query = admin
@@ -91,7 +68,7 @@ export async function GET(request: Request) {
     query = query.order('created_at', { ascending: false }).range(offset, offset + limit - 1)
 
     const { data, error, count } = await query
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (error) return serverError('audit log read', error, 'Failed to fetch audit logs')
     return NextResponse.json({ data: data || [], count: count || 0 })
   } catch (err) {
     return NextResponse.json({ error: 'Failed to fetch audit logs' }, { status: 500 })

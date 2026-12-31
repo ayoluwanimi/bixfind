@@ -1,126 +1,58 @@
-import { NextResponse } from "next/server"
-import { createWalletEntry } from "@/lib/payments/wallet-db"
-import { db } from "@/lib/db/supabase-db"
-import { EntryType, toKobo } from "@bixfind/core"
+import { createHmac, timingSafeEqual } from 'node:crypto'
+import { NextResponse } from 'next/server'
+import { EntryType } from '@bixfind/core'
+import { serverError } from '@/lib/api-guard'
+import { db } from '@/lib/db/supabase-db'
+import { LedgerError, reversePayout, settleBookingPayment } from '@/lib/payments/ledger'
 
-export const runtime = "nodejs"
+export const runtime = 'nodejs'
+
+function signatureMatches(rawBody: string, signature: string | null, secret: string): boolean {
+  const expected = Buffer.from(createHmac('sha512', secret).update(rawBody).digest('hex'))
+  const given = Buffer.from(signature ?? '')
+  return expected.length === given.length && timingSafeEqual(expected, given)
+}
 
 export async function POST(request: Request) {
+  const secret = process.env.PAYSTACK_SECRET_KEY
+  if (!secret) return NextResponse.json({ error: 'Payments are not configured' }, { status: 503 })
+
   try {
     const rawBody = await request.text()
-    const signature = request.headers.get("x-paystack-signature")
-
-    const secret = process.env.PAYSTACK_SECRET_KEY
-    if (!secret) {
-      return NextResponse.json({ error: "Paystack not configured" }, { status: 500 })
+    if (!signatureMatches(rawBody, request.headers.get('x-paystack-signature'), secret)) {
+      return NextResponse.json({ error: 'Invalid signature' }, { status: 401 })
     }
 
-    const crypto = await import("crypto")
-    const expectedSignature = crypto
-      .createHmac("sha512", secret)
-      .update(rawBody)
-      .digest("hex")
+    const { event, data } = JSON.parse(rawBody) as { event?: string; data?: Record<string, unknown> }
+    const reference = typeof data?.reference === 'string' ? data.reference : ''
 
-    if (signature !== expectedSignature) {
-      return NextResponse.json({ error: "Invalid signature" }, { status: 401 })
-    }
-
-    const body = JSON.parse(rawBody)
-    const event = body.event as string
-    const data = body.data as Record<string, unknown>
-
-    switch (event) {
-      case "charge.success": {
-        const reference = data.reference as string
-        const metadata = data.metadata as Record<string, unknown> | undefined
-        const bookingId = metadata?.bookingId as string | undefined
-        const providerId = metadata?.providerId as string | undefined
-
-        if (!bookingId || !providerId) {
-          return NextResponse.json({ error: "Missing booking/provider metadata" }, { status: 400 })
-        }
-
-        const { data: wallet } = await db.from("wallets").select("id").eq("profile_id", providerId).single()
-        if (!wallet) {
-          return NextResponse.json({ error: "Provider wallet not found" }, { status: 404 })
-        }
-
-        const amountKobo = toKobo(data.amount as number)
-
-        await createWalletEntry({
-          walletId: wallet.id,
-          profileId: providerId,
-          entryType: EntryType.CREDIT,
-          amount: amountKobo,
-          referenceType: "payment",
-          referenceId: reference,
-          description: `Payment received for booking ${bookingId}`,
-          metadata: { bookingId, paymentReference: reference, event },
-        })
-
-        break
+    if (reference && event === 'charge.success') {
+      try {
+        await settleBookingPayment(reference)
+      } catch (error) {
+        // Retrying will not change these, so accept the event and leave a trace
+        // for a person to look at. Anything else returns 500 and is sent again.
+        if (!(error instanceof LedgerError)) throw error
+        console.error(`paystack charge ${reference} needs review:`, error.code)
       }
-
-      case "transfer.success": {
-        const transferReference = data.reference as string
-        const { data: entry } = await db
-          .from("wallet_entries")
-          .select("id, metadata")
-          .eq("reference_id", transferReference)
-          .eq("entry_type", EntryType.PAYOUT)
-          .limit(1)
-          .single()
-
-        if (entry) {
-          const meta = (entry.metadata as Record<string, any>) || {}
-          meta.transferStatus = "success"
-          await db.from("wallet_entries").update({ metadata: meta }).eq("id", entry.id)
-        }
-        break
+    } else if (reference && event === 'transfer.success') {
+      const { data: entry } = await db
+        .from('wallet_entries')
+        .select('id, metadata')
+        .eq('reference_type', 'payout')
+        .eq('reference_id', reference)
+        .eq('entry_type', EntryType.PAYOUT)
+        .maybeSingle()
+      if (entry) {
+        const metadata = { ...(entry.metadata as Record<string, unknown> | null), transferStatus: 'success' }
+        await db.from('wallet_entries').update({ metadata }).eq('id', entry.id)
       }
-
-      case "transfer.failed": {
-        const failedReference = data.reference as string
-        const { data: failedEntry } = await db
-          .from("wallet_entries")
-          .select("*")
-          .eq("reference_id", failedReference)
-          .eq("entry_type", EntryType.PAYOUT)
-          .limit(1)
-          .single()
-
-        if (failedEntry) {
-          const { data: wallet } = await db.from("wallets").select("id").eq("id", failedEntry.wallet_id).single()
-          if (wallet) {
-            const refundAmount = toKobo(Math.round(Math.abs(Number(failedEntry.amount)) * 100))
-            await createWalletEntry({
-              walletId: wallet.id,
-              profileId: failedEntry.profile_id,
-              entryType: EntryType.REFUND,
-              amount: refundAmount,
-              referenceType: "transfer_failed",
-              referenceId: failedReference,
-              description: `Refund for failed transfer ${failedReference}`,
-              metadata: { originalEntryId: failedEntry.id },
-            })
-          }
-        }
-        break
-      }
-
-      case "subscription.create":
-        break
-
-      default:
-        break
+    } else if (reference && (event === 'transfer.failed' || event === 'transfer.reversed')) {
+      await reversePayout(reference)
     }
 
     return NextResponse.json({ received: true })
   } catch (error) {
-    console.error("POST /api/payments/paystack/webhook error:", error)
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Webhook processing failed" },
-      { status: 500 },
-    )
+    return serverError('POST /api/payments/paystack/webhook', error, 'Webhook processing failed')
   }
 }

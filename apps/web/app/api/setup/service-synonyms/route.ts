@@ -1,18 +1,8 @@
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
-import { createClient } from "@/lib/supabase/server"
+import { requireAdmin } from '@/lib/api-guard'
 
 export const runtime = "nodejs"
-
-/** Seeds rows with the service-role key, so only a signed-in admin may run it. */
-async function requireAdmin(): Promise<NextResponse | null> {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  const userType = user.user_metadata?.user_type || user.user_metadata?.role || ""
-  if (userType !== "admin") return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-  return null
-}
 
 const SEED_DATA: Array<{ service_name: string; synonym: string; language: string }> = [
   // === Barber / Hair Salon ===
@@ -390,9 +380,8 @@ const SEED_DATA: Array<{ service_name: string; synonym: string; language: string
 ]
 
 export async function POST() {
-  const denied = await requireAdmin()
+  const { denied } = await requireAdmin()
   if (denied) return denied
-
   try {
     const admin = createAdminClient()
 

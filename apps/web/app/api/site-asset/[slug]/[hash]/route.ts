@@ -6,6 +6,11 @@ interface RouteParams {
   params: Promise<{ slug: string; hash: string }>
 }
 
+// Shown inline. Anything else a provider stored (an SVG can carry script) still
+// works in an <img>, but opening its address downloads it instead of running it
+// on this domain.
+const INLINE_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp', 'image/avif'])
+
 const notFound = () => new Response('Not found', { status: 404 })
 
 /**
@@ -28,6 +33,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       .from('mini_websites')
       .select('logo_url, banner_url, blocks, providers(logo_url)')
       .eq('slug', slug)
+      .eq('is_published', true)
       .limit(1)
       .single()
 
@@ -43,6 +49,8 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       headers: {
         'Content-Type': found.mime,
         'Content-Length': String(found.body.size),
+        'X-Content-Type-Options': 'nosniff',
+        ...(INLINE_TYPES.has(found.mime) ? {} : { 'Content-Disposition': 'attachment' }),
         'Cache-Control': image ? 'public, max-age=31536000, immutable' : 'no-store',
         ...(image ? {} : { 'X-Image-Fallback': '1' }),
       },

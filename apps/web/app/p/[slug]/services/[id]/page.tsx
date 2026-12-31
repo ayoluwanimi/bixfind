@@ -1,3 +1,4 @@
+import { jsonForScript } from '@/lib/safe-output'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import type { Metadata } from 'next'
@@ -103,7 +104,7 @@ export default async function ServiceDetailPage({ params }: { params: Promise<{ 
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonForScript(jsonLd) }} />
       <div className="max-w-4xl mx-auto px-4 py-12">
         <Link href={`/p/${slug}/services`} className="text-sm text-blue-600 hover:underline mb-6 inline-block">&larr; All Services</Link>
         <div className="bg-white rounded-2xl shadow-lg p-8">

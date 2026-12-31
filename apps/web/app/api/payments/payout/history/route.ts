@@ -1,34 +1,25 @@
-import { NextResponse } from "next/server"
-import { createClient } from "@/lib/supabase/server"
-import { db } from "@/lib/db/supabase-db"
-import { EntryType, formatWalletEntry } from "@bixfind/core"
+import { NextResponse } from 'next/server'
+import { EntryType } from '@bixfind/core'
+import { requireUser, serverError } from '@/lib/api-guard'
+import { db } from '@/lib/db/supabase-db'
+import { toWalletEntry } from '@/lib/payments/wallet-db'
 
-export const runtime = "nodejs"
+export const runtime = 'nodejs'
 
-export async function GET(_request: Request) {
+export async function GET() {
+  const { user, denied } = await requireUser()
+  if (denied) return denied
   try {
-    const supabase = await createClient()
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-    if (authError || !user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-    }
-
-    const { data: entries } = await db
-      .from("wallet_entries")
-      .select("*")
-      .eq("profile_id", user.id)
-      .eq("entry_type", EntryType.PAYOUT)
-      .order("created_at", { ascending: false })
+    const { data, error } = await db
+      .from('wallet_entries')
+      .select('*')
+      .eq('profile_id', user.id)
+      .eq('entry_type', EntryType.PAYOUT)
+      .order('created_at', { ascending: false })
       .limit(50)
-
-    return NextResponse.json({
-      payouts: (entries ?? []).map(formatWalletEntry),
-    })
+    if (error) throw error
+    return NextResponse.json({ payouts: (data ?? []).map(toWalletEntry) })
   } catch (error) {
-    console.error("GET /api/payments/payout/history error:", error)
-    return NextResponse.json(
-      { error: "Failed to fetch payout history" },
-      { status: 500 },
-    )
+    return serverError('GET /api/payments/payout/history', error, 'Failed to fetch payout history')
   }
 }

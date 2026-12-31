@@ -1,8 +1,26 @@
+import { serverError, takeRateLimit, tooManyRequests } from '@/lib/api-guard'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { NextResponse } from 'next/server'
 
 export const runtime = 'nodejs'
+
+const TEXT_FIELDS = [
+  'kyc_full_name', 'kyc_dob', 'kyc_phone', 'kyc_address', 'kyc_city', 'kyc_state', 'kyc_country',
+  'kyc_business_name', 'kyc_id_type', 'kyc_id_number', 'kyc_reg_number', 'kyc_business_address', 'kyc_tax_id',
+] as const
+const FILE_FIELDS = ['kyc_id_document', 'kyc_selfie', 'kyc_utility_bill'] as const
+// 5 MB of file, as base64 text.
+const MAX_FILE_CHARS = 7_000_000
+
+/** An admin opens these files, so only real pictures and PDFs get in: never a link or a script. */
+function isDocument(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length <= MAX_FILE_CHARS &&
+    /^data:(image\/(jpeg|png|webp)|application\/pdf);base64,[A-Za-z0-9+/]+={0,2}$/.test(value)
+  )
+}
 
 export async function GET() {
   try {
@@ -60,41 +78,43 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const body = await request.json()
-    const now = new Date().toISOString()
+    if (!takeRateLimit(`kyc:${user.id}`, 5, 10 * 60_000)) return tooManyRequests()
+    const body = await request.json().catch(() => null)
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Check your details and try again' }, { status: 400 })
+    }
 
     const admin = createAdminClient()
+    const { data: current } = await admin.from('users').select('kyc_status').eq('id', user.id).maybeSingle()
+    if (current?.kyc_status === 'verified') {
+      return NextResponse.json({ error: 'You are already verified. Contact support to change your details.' }, { status: 409 })
+    }
+
+    const update: Record<string, string | null> = {
+      kyc_status: 'pending',
+      kyc_submitted_at: new Date().toISOString(),
+    }
+    for (const field of TEXT_FIELDS) {
+      update[field] = body[field] ? String(body[field]).trim().slice(0, 300) : null
+    }
+    for (const field of FILE_FIELDS) {
+      if (body[field] && !isDocument(body[field])) {
+        return NextResponse.json({ error: 'Documents must be JPG, PNG, WebP or PDF files under 5 MB' }, { status: 400 })
+      }
+      update[field] = body[field] || null
+    }
+
     const { error } = await admin
       .from('users')
-      .update({
-        kyc_status: 'pending',
-        kyc_full_name: body.kyc_full_name || null,
-        kyc_dob: body.kyc_dob || null,
-        kyc_phone: body.kyc_phone || null,
-        kyc_address: body.kyc_address || null,
-        kyc_city: body.kyc_city || null,
-        kyc_state: body.kyc_state || null,
-        kyc_country: body.kyc_country || null,
-        kyc_business_name: body.kyc_business_name || null,
-        kyc_id_type: body.kyc_id_type || null,
-        kyc_id_number: body.kyc_id_number || null,
-        kyc_id_document: body.kyc_id_document || null,
-        kyc_selfie: body.kyc_selfie || null,
-        kyc_reg_number: body.kyc_reg_number || null,
-        kyc_business_address: body.kyc_business_address || null,
-        kyc_tax_id: body.kyc_tax_id || null,
-        kyc_utility_bill: body.kyc_utility_bill || null,
-        kyc_submitted_at: now,
-      })
+      .update(update)
       .eq('id', user.id)
 
     if (error) {
-      return NextResponse.json({ error: `Failed to submit KYC: ${error.message}` }, { status: 500 })
+      return serverError('kyc submit', error, 'Could not submit your verification')
     }
 
     return NextResponse.json({ success: true, status: 'pending' })
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err)
-    return NextResponse.json({ error: msg }, { status: 500 })
+    return serverError('kyc submit', err, 'Could not submit your verification')
   }
 }

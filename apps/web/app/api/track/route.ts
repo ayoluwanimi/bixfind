@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin'
+import { getClientIp } from '@/lib/api-guard'
 import { NextResponse } from 'next/server'
 
 export const runtime = 'nodejs'
@@ -45,9 +46,7 @@ function withinLimit(key: string): boolean {
  */
 export async function POST(request: Request) {
   try {
-    const forwarded = request.headers.get('x-forwarded-for') || ''
-    const address = forwarded.split(',')[0].trim() || request.headers.get('x-real-ip') || 'unknown'
-    if (!withinLimit(address)) {
+    if (!withinLimit(getClientIp(request))) {
       return NextResponse.json({ ok: false, error: 'rate_limited' }, { status: 429 })
     }
 

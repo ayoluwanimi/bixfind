@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import { requireAdmin } from '@/lib/api-guard'
 import { createAdminClient } from '@/lib/supabase/admin'
 
 export const runtime = 'nodejs'
@@ -11,16 +11,8 @@ export const runtime = 'nodejs'
  */
 export async function GET() {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-
-    const meta = user.user_metadata || {}
-    const role = meta.user_type || meta.role || ''
-    // Must be exactly "admin": an account with no role is refused.
-    if (role !== 'admin') {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-    }
+    const { denied } = await requireAdmin()
+    if (denied) return denied
 
     const admin = createAdminClient()
     const weekAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString()

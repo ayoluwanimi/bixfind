@@ -1,3 +1,4 @@
+import { jsonForScript, safeCssUrl, safeHref } from '@/lib/safe-output'
 import { getProviderTheme, getDensityStyles } from '@bixfind/core'
 import { getTemplateById, getFontPairById, getSectionById } from '@bixfind/design-tokens/src/builder'
 import { notFound } from 'next/navigation'
@@ -373,7 +374,7 @@ export default async function PublicProfilePage({ params }: PageProps) {
 
   return (
     <div className="min-h-screen" style={{ fontFamily: theme.fontFamily }}>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonForScript(jsonLd) }} />
       <MobileNav
         slug={slug}
         navLinks={visibleBlocks
@@ -466,7 +467,7 @@ export default async function PublicProfilePage({ params }: PageProps) {
             return (
               <div className="flex items-center justify-center gap-4 mb-4 text-white/50 flex-wrap">
                 {socialLinks.map((link) => (
-                  <a key={link.label} href={link.url} target="_blank" rel="noopener noreferrer" className={`transition-colors ${link.color}`} aria-label={link.label}>
+                  <a key={link.label} href={safeHref(link.url)} target="_blank" rel="noopener noreferrer" className={`transition-colors ${link.color}`} aria-label={link.label}>
                     {link.icon}
                   </a>
                 ))}
@@ -520,9 +521,9 @@ function RenderBlock({
   slug: string
 }) {
   const content = block.content || {}
-  const bgImage = content.backgroundType === 'image' && content.backgroundImage ? String(content.backgroundImage) : null
+  const bgImage = content.backgroundType === 'image' && safeCssUrl(content.backgroundImage)
   const heroBg = bgImage
-    ? `url(${bgImage}) center/cover no-repeat`
+    ? `url("${bgImage}") center/cover no-repeat`
     : `linear-gradient(135deg, ${theme.palette[0]}, ${theme.palette[2] || theme.palette[0]})`
 
   switch (block.sectionId || block.section_id) {
@@ -550,7 +551,7 @@ function RenderBlock({
             </h1>
             {tagline && <p className="text-lg sm:text-xl text-white/80 mb-6">{tagline}</p>}
             {(content.ctaText || site.phone || provider?.business_phone) && (
-              <a href={ctaLink} className="inline-block px-8 py-3 bg-white text-gray-900 rounded-lg font-semibold hover:bg-gray-100">
+              <a href={safeHref(ctaLink)} className="inline-block px-8 py-3 bg-white text-gray-900 rounded-lg font-semibold hover:bg-gray-100">
                 {ctaText}
               </a>
             )}

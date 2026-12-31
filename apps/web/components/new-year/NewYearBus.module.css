@@ -1,0 +1,243 @@
+/* Harmattan night: indigo overhead, street-light orange in the dust below. */
+.stage {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-height: min(46rem, 100svh);
+  padding-top: 6.5rem;
+  color: #fff8e7;
+  background: linear-gradient(#12133a 0%, #2a1f55 38%, #6b3b63 64%, #d9774a 88%);
+}
+
+.stage[hidden] {
+  display: none;
+}
+
+.fireworks {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+}
+
+.words {
+  width: 100%;
+  max-width: 80rem;
+  margin: 0 auto;
+  padding: 0 1.5rem;
+}
+
+.title {
+  font-size: clamp(2.6rem, 8.2vw, 6.5rem);
+  line-height: 0.98;
+  color: #ffc933;
+  text-wrap: balance;
+}
+
+.lede {
+  max-width: 34rem;
+  margin-top: 1rem;
+  font-size: clamp(1.05rem, 1.6vw, 1.3rem);
+  line-height: 1.5;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+.actions > * {
+  min-height: 2.9rem;
+  padding: 0 1.3rem;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 0.5rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.primary {
+  background: #ffc933;
+  color: #16130e;
+}
+
+.primary:hover {
+  background: #ffdb70;
+}
+
+.secondary {
+  background: #16130e;
+  color: #ffc933;
+}
+
+.secondary:hover {
+  background: #332b1c;
+}
+
+.actions .quiet {
+  padding: 0 0.5rem;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
+.actions > :focus-visible {
+  outline: 3px solid #fff8e7;
+  outline-offset: 3px;
+}
+
+/* ── The road ─────────────────────────────────────────────────── */
+.road {
+  position: relative;
+  flex: 1;
+  min-height: clamp(17rem, 40vw, 27rem);
+  margin-top: 1rem;
+}
+
+.skyline {
+  position: absolute;
+  left: 0;
+  bottom: 4.6rem;
+  width: max(200%, 2000px);
+  height: clamp(7rem, 15vw, 11rem);
+  color: #35224f;
+  animation: scroll 90s linear infinite;
+}
+
+.lights {
+  fill: #ffc56b;
+}
+
+.tarmac {
+  position: absolute;
+  inset: auto 0 0;
+  height: 4.7rem;
+  background: #1d1a2b;
+  border-top: 5px solid #4a3a55;
+}
+
+.lane {
+  position: absolute;
+  left: 0;
+  bottom: 0.9rem;
+  width: calc(100% + 160px);
+  height: 6px;
+  background: repeating-linear-gradient(90deg, #ffe9a8 0 80px, transparent 80px 160px);
+  opacity: 0.7;
+  animation: lane 0.9s linear infinite;
+}
+
+.bus {
+  position: absolute;
+  left: 50%;
+  bottom: 1.1rem;
+  width: min(44rem, 96vw);
+  transform: translateX(-50%);
+  transition: transform 1.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@media (min-width: 64rem) {
+  .bus {
+    left: auto;
+    right: 12vw;
+    transform: none;
+  }
+}
+
+.busArt {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.body {
+  animation: rattle 0.5s ease-in-out infinite;
+}
+
+.wheel {
+  animation: spin 0.8s linear infinite;
+}
+
+.bus[data-honking='true'] .busArt {
+  animation: hop 0.45s ease-out;
+}
+
+.digits {
+  fill: #16130e;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.unit {
+  fill: #16130e;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-weight: 600;
+}
+
+/* The bus stop comes into view for the last minute. */
+.stop {
+  position: absolute;
+  right: 3vw;
+  bottom: 4.4rem;
+  padding: 0.3rem 0.8rem;
+  border-radius: 0.4rem;
+  background: #fff8e7;
+  color: #b3261a;
+  font-size: clamp(1.3rem, 3vw, 2.4rem);
+  margin-bottom: clamp(8rem, 19vw, 13rem);
+  transform: translateX(200%);
+  transition: transform 2.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.stop::after {
+  content: '';
+  position: absolute;
+  left: calc(50% - 4px);
+  top: 100%;
+  width: 8px;
+  height: clamp(8rem, 19vw, 13rem);
+  background: #d9d3c4;
+}
+
+.stage[data-nearly='true'] .stop {
+  transform: none;
+}
+
+/* Parked: at midnight, or when someone presses stop. */
+.stage[data-arrived='true'] :is(.skyline, .lane, .wheel, .body),
+.stage[data-stopped='true'] :is(.skyline, .lane, .wheel, .body) {
+  animation-play-state: paused;
+}
+
+@keyframes scroll {
+  to { transform: translateX(-50%); }
+}
+@keyframes lane {
+  to { transform: translateX(-160px); }
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes rattle {
+  50% { transform: translateY(2.5px); }
+}
+@keyframes hop {
+  35% { transform: translateY(-14px) rotate(-1deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage *,
+  .bus[data-honking='true'] .busArt {
+    animation: none;
+    transition: none;
+  }
+}

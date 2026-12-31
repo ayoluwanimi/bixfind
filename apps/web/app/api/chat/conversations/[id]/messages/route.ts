@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { takeRateLimit, tooManyRequests } from "@/lib/api-guard"
 import { createClient } from "@/lib/supabase/server"
 import { notify } from "@/lib/notifications-server"
 
@@ -30,11 +31,12 @@ export async function GET(
       .from("messages")
       .select("*")
       .eq("conversation_id", id)
-      .order("created_at", { ascending: true })
+      .order("created_at", { ascending: false })
+      .limit(500)
 
     if (error) throw error
 
-    return NextResponse.json(data ?? [])
+    return NextResponse.json((data ?? []).reverse())
   } catch (error) {
     console.error("GET /api/chat/messages error:", error)
     return NextResponse.json({ error: "Failed to fetch messages" }, { status: 500 })
@@ -64,19 +66,27 @@ export async function POST(
     }
 
     const body = await request.json()
-    const { body: messageBody, attachments } = body
+    const messageBody = typeof body?.body === "string" ? body.body.trim() : ""
+    const attachments: string[] = Array.isArray(body?.attachments) ? body.attachments : []
 
-    if (!messageBody && (!attachments || attachments.length === 0)) {
+    if (!messageBody && attachments.length === 0) {
       return NextResponse.json({ error: "Message body or attachments required" }, { status: 400 })
     }
+    if (messageBody.length > 4000) {
+      return NextResponse.json({ error: "Messages can be up to 4,000 characters" }, { status: 400 })
+    }
+    if (attachments.length > 10 || attachments.some((url) => typeof url !== "string" || !/^https:\/\//.test(url) || url.length > 2048)) {
+      return NextResponse.json({ error: "Those attachments cannot be sent" }, { status: 400 })
+    }
+    if (!takeRateLimit(`message:${user.id}`, 60, 60_000)) return tooManyRequests()
 
     const { data, error } = await supabase
       .from("messages")
       .insert({
         conversation_id: id,
         sender_id: user.id,
-        body: messageBody ?? "",
-        media_urls: attachments ?? [],
+        body: messageBody,
+        media_urls: attachments,
       })
       .select()
       .single()
@@ -86,7 +96,7 @@ export async function POST(
     const recipientId = conv.customer_id === user.id ? conv.provider_id : conv.customer_id
     await notify(recipientId, "MESSAGE", {
       title: "New Message",
-      body: messageBody?.substring(0, 200) ?? "Sent an attachment",
+      body: messageBody.substring(0, 200) || "Sent an attachment",
       metadata: { conversation_id: id, message_id: data.id },
     })
 

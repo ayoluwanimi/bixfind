@@ -1,4 +1,4 @@
-import { createClient } from '@/lib/supabase/server'
+import { requireAdmin, serverError } from '@/lib/api-guard'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { containsInlineImage, persistInlineImages } from '@/lib/site-image-storage'
 import { NextResponse } from 'next/server'
@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic'
  * One-off migration for websites that still hold base64 photos in their row.
  * Runs where the service role key already exists, so it can be triggered from
  * a browser or curl without that key being present locally. The caller must be
- * signed in with the role "admin"; no role is refused.
+ * a signed-in admin (see requireAdmin).
  *
  * GET  /api/admin/migrate-site-assets          report only, changes nothing
  * POST /api/admin/migrate-site-assets          rewrite every matching row
@@ -21,19 +21,8 @@ export const dynamic = 'force-dynamic'
 const COLUMNS = 'id, slug, user_id, provider_id, blocks, logo_url, banner_url'
 
 async function getAdmin() {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) {
-    return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) } as const
-  }
-  const meta = user.user_metadata || {}
-  const role = meta.user_type || meta.role || ''
-  // Same rule as the rest of /api/admin: the role must be exactly "admin".
-  // A signed-in account with no role gets nothing, because this route rewrites
-  // rows with the service-role key.
-  if (role !== 'admin') {
-    return { error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) } as const
-  }
+  const { denied } = await requireAdmin()
+  if (denied) return { error: denied } as const
   return { admin: createAdminClient() } as const
 }
 
@@ -58,7 +47,7 @@ export async function GET(request: Request) {
   if (slug) query = query.eq('slug', slug)
 
   const { data, error } = await query
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (error) return serverError('site asset migration', error)
 
   const rows = (data || [])
     .map((row: Record<string, any>) => ({
@@ -92,7 +81,7 @@ export async function POST(request: Request) {
   if (slug) query = query.eq('slug', slug)
 
   const { data, error } = await query
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (error) return serverError('site asset migration', error)
 
   const candidates = (data || []).filter((row: Record<string, any>) =>
     containsInlineImage([row.blocks, row.logo_url, row.banner_url])

@@ -1,4 +1,4 @@
-import { createClient } from '@/lib/supabase/server'
+import { intParam, requireAdmin, safeFilterText, serverError } from '@/lib/api-guard'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { NextResponse } from 'next/server'
 
@@ -13,30 +13,14 @@ const RESERVED_SLUGS = new Set([
 
 const PROVIDER_FIELDS = 'providers(business_name, business_email, city, state, logo_url)'
 
-async function getAuthUser() {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  return user ?? null
-}
-
-function isAdmin(user: { user_metadata?: Record<string, any> } | null): boolean {
-  if (!user) return false
-  const meta = user.user_metadata || {}
-  const role = meta.user_type || meta.role || ''
-  // The role must be exactly "admin". An account with no role is refused,
-  // because this route reads and writes rows with the service-role key.
-  return role === 'admin'
-}
-
 export async function GET(request: Request) {
   try {
-    const user = await getAuthUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    if (!isAdmin(user)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    const { denied } = await requireAdmin()
+    if (denied) return denied
 
     const { searchParams } = new URL(request.url)
-    const limit = Math.min(parseInt(searchParams.get('limit') || '100'), 500)
-    const offset = parseInt(searchParams.get('offset') || '0')
+    const limit = intParam(searchParams.get('limit'), 100, 1, 500)
+    const offset = intParam(searchParams.get('offset'), 0, 0, 1_000_000)
     const published = searchParams.get('published')
     const search = searchParams.get('search')
 
@@ -55,7 +39,7 @@ export async function GET(request: Request) {
       else if (published === 'false') query = query.eq('is_published', false)
 
       if (search) {
-        const sanitized = search.replace(/[%_,()]/g, '').trim()
+        const sanitized = safeFilterText(search)
         if (sanitized) {
           query = query.or(
             `slug.ilike.%${sanitized}%,title.ilike.%${sanitized}%,tagline.ilike.%${sanitized}%,bio.ilike.%${sanitized}%`
@@ -83,9 +67,8 @@ export async function GET(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
-    const user = await getAuthUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    if (!isAdmin(user)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    const { user, denied } = await requireAdmin()
+    if (denied) return denied
 
     const body = await request.json()
     const { id, is_published, slug } = body
@@ -132,7 +115,7 @@ export async function PATCH(request: Request) {
       .select(`*, ${PROVIDER_FIELDS}`)
       .single()
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (error) return serverError('admin website update', error, 'Failed to update website')
 
     // Best-effort audit trail
     try {

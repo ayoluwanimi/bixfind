@@ -203,17 +203,14 @@ async function main() {
     '/api/admin/kyc',
     '/api/admin/audit-logs',
     '/api/admin/migrate-site-assets',
-    '/api/debug/check-audit',
   ]
   for (const path of protectedGets) await expectStatus(path, 401, {}, `anon GET ${path} → 401`)
 
   const protectedPosts = [
-    '/api/admin/migrate',
     '/api/setup/service-synonyms',
     '/api/upload',
     '/api/bookings',
     '/api/reviews',
-    '/api/payments/escrow/hold',
   ]
   for (const path of protectedPosts) {
     await expectStatus(
@@ -222,6 +219,11 @@ async function main() {
       { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' },
       `anon POST ${path} → 401`
     )
+  }
+
+  // Removed: these ran schema changes, exposed audit internals, or moved money on request.
+  for (const path of ['/api/debug/check-audit', '/api/admin/migrate', '/api/admin/recover', '/api/payments/escrow/hold']) {
+    await expectStatus(path, 404, {}, `removed ${path} → 404`)
   }
 
   // 8. Analytics ingress: rejects junk, accepts a valid event, then throttles

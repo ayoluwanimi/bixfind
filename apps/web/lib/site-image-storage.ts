@@ -17,13 +17,13 @@ const INLINE_IMAGE = /^data:(image\/[a-z0-9.+-]+)(?:;charset=[a-z0-9-]+)?;base64
 const BUCKET = 'images'
 const MAX_BYTES = 10 * 1024 * 1024
 
+// No SVG: it can carry script, and this bucket is public.
 const EXTENSIONS: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/jpg': 'jpg',
   'image/png': 'png',
   'image/webp': 'webp',
   'image/gif': 'gif',
-  'image/svg+xml': 'svg',
 }
 
 export interface PersistResult<T> {

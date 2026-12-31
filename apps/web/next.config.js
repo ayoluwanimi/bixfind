@@ -1,5 +1,9 @@
+const path = require('path')
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // The monorepo root, so a stray lockfile higher up is not mistaken for it.
+  outputFileTracingRoot: path.join(__dirname, '../../'),
   images: {
     unoptimized: true,
     deviceSizes: [640, 750, 1080, 1200],
@@ -13,7 +17,7 @@ const nextConfig = {
   poweredByHeader: false,
   reactStrictMode: false,
   experimental: {
-    optimizePackageImports: [],
+    optimizePackageImports: ['lucide-react', 'framer-motion', '@bixfind/ui', '@bixfind/core'],
   },
   async redirects() {
     return [

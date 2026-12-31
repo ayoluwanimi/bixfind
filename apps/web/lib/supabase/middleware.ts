@@ -4,6 +4,10 @@ import { NextResponse, type NextRequest } from 'next/server'
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request })
 
+  // Visitors with no login cookie have no session to refresh, so don't make
+  // them wait for a call to Supabase on every page.
+  if (!request.cookies.getAll().some(({ name }) => name.startsWith('sb-'))) return supabaseResponse
+
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,

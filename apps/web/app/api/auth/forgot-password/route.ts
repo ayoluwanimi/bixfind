@@ -1,16 +1,23 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { getClientIp, takeRateLimit, tooManyRequests } from '@/lib/api-guard'
 import { NextResponse } from 'next/server'
 
 export async function POST(request: Request) {
   try {
     const { email } = await request.json()
 
-    if (!email) {
+    if (typeof email !== 'string' || !email.trim() || email.length > 254) {
       return NextResponse.json({ error: 'Email required' }, { status: 400 })
     }
 
     const normalizedEmail = email.toLowerCase().trim()
+    if (
+      !takeRateLimit(`forgot:${getClientIp(request)}`, 5, 10 * 60_000) ||
+      !takeRateLimit(`forgot:${normalizedEmail}`, 3, 10 * 60_000)
+    ) {
+      return tooManyRequests()
+    }
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://bixfind.indevs.in'
 
     // Try admin client to bypass Supabase email rate limits

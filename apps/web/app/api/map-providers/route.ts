@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { safeFilterText } from '@/lib/api-guard'
 import { createClient } from '@supabase/supabase-js'
 
 export const runtime = 'nodejs'
@@ -28,13 +29,12 @@ export async function GET(request: Request) {
       .limit(100)
 
     if (category) {
-      query = query.ilike('primary_category', `%${category}%`)
+      query = query.ilike('primary_category', `%${safeFilterText(category)}%`)
     }
 
     const { data, error } = await query
 
     if (error) {
-      console.error('map-providers query failed:', error.message)
       return NextResponse.json({ providers: [], total: 0 }, { status: 200 })
     }
 

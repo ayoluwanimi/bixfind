@@ -19,8 +19,14 @@ export async function PUT(request: Request) {
   const { data: { user }, error: authError } = await supabase.auth.getUser()
   if (authError || !user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
-  const body = await request.json()
-  const { bankCode, accountNumber, accountName, bankName } = body
+  const body = await request.json().catch(() => null)
+  const bankCode = String(body?.bankCode || "").trim()
+  const accountNumber = String(body?.accountNumber || "").trim()
+  const accountName = String(body?.accountName || "").trim().slice(0, 120)
+  const bankName = String(body?.bankName || "").trim().slice(0, 120)
+  if ((bankCode && !/^[0-9A-Za-z]{3,10}$/.test(bankCode)) || !/^\d{10}$/.test(accountNumber)) {
+    return NextResponse.json({ error: "Enter a valid bank and 10-digit account number" }, { status: 400 })
+  }
 
   const { data: existing } = await db.from("providers").select("metadata").eq("id", user.id).single()
 

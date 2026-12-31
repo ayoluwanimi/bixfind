@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { openai, DEFAULT_MODELS, TranslationSchema, TranslationRequestSchema, TRANSLATION_SYSTEM, checkRateLimit } from "@bixfind/ai"
+import { getAiCaller } from "@/lib/ai-caller"
 
 export async function POST(request: NextRequest) {
   try {
@@ -7,8 +8,7 @@ export async function POST(request: NextRequest) {
     const parsed = TranslationRequestSchema.parse(body)
     const { text, targetLanguage, sourceLanguage } = parsed
 
-    const userId = request.headers.get("x-user-id") || "anonymous"
-    const rateLimitResult = await checkRateLimit(userId)
+    const rateLimitResult = await checkRateLimit(await getAiCaller(request))
     if (!rateLimitResult.success) {
       return NextResponse.json({ error: "Rate limit exceeded" }, { status: 429 })
     }

@@ -144,6 +144,9 @@ export const storage = {
       try {
         localStorage.removeItem(`${CACHE_PREFIX}token`);
       } catch (e) {}
+      // The real session is an HTTP cookie. Clearing this browser's copy alone
+      // left people signed in on the server after pressing "Logout".
+      fetch('/api/auth/logout', { method: 'POST', keepalive: true }).catch(() => {});
     }
   },
   

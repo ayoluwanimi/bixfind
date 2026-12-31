@@ -1,18 +1,8 @@
-import { createClient } from '@/lib/supabase/server'
+import { requireAdmin, serverError } from '@/lib/api-guard'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { NextResponse } from 'next/server'
 
 export const runtime = 'nodejs'
-
-async function requireAdmin() {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return null
-  const meta = user.user_metadata || {}
-  // The role may sit in either field, so accept both.
-  if ((meta.user_type || meta.role || '') !== 'admin') return null
-  return { user, supabase }
-}
 
 function validateNIN(nin: string): { valid: boolean; reason?: string } {
   const cleaned = nin.replace(/[\s-]/g, '')
@@ -59,8 +49,8 @@ function validateIDNumber(idType: string, idNumber: string): { valid: boolean; r
 }
 
 export async function GET(request: Request) {
-  const session = await requireAdmin()
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const { denied } = await requireAdmin()
+  if (denied) return denied
 
   const { searchParams } = new URL(request.url)
   const userId = searchParams.get('user_id')
@@ -94,9 +84,7 @@ export async function GET(request: Request) {
 
   const { data, error } = await query
 
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 })
-  }
+  if (error) return serverError('admin kyc read', error, 'Could not load verifications')
 
   const users = (data || []).map((u: any) => ({
     id: u.id,
@@ -135,8 +123,8 @@ export async function GET(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const session = await requireAdmin()
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const { denied } = await requireAdmin()
+  if (denied) return denied
 
   const body = await request.json()
   const { user_id, action: act, rejection_reason, kyc_status: newStatus } = body
@@ -178,7 +166,7 @@ export async function PATCH(request: Request) {
       updated_at: now,
     }).eq('id', user_id)
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (error) return serverError('admin kyc update', error, 'Could not update this verification')
     return NextResponse.json({ success: true, kyc_status: 'verified', nin_verified: ninVerified })
   }
 
@@ -192,17 +180,20 @@ export async function PATCH(request: Request) {
       updated_at: now,
     }).eq('id', user_id)
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (error) return serverError('admin kyc update', error, 'Could not update this verification')
     return NextResponse.json({ success: true, kyc_status: 'rejected' })
   }
 
   if (act === 'update_status') {
+    if (newStatus && !['not_submitted', 'pending', 'verified', 'rejected'].includes(newStatus)) {
+      return NextResponse.json({ error: 'Unknown status' }, { status: 400 })
+    }
     const { error } = await admin.from('users').update({
       kyc_status: newStatus || 'not_submitted',
       updated_at: now,
     }).eq('id', user_id)
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (error) return serverError('admin kyc update', error, 'Could not update this verification')
     return NextResponse.json({ success: true, kyc_status: newStatus })
   }
 

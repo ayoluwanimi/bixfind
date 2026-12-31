@@ -64,7 +64,7 @@ export default function ProviderFinancePage() {
       return
     }
     try {
-      requestPayout({
+      await requestPayout({
         amount: Math.round(parseFloat(amount) * 100),
         bankCode,
         accountNumber,
@@ -74,8 +74,8 @@ export default function ProviderFinancePage() {
       setShowPayoutModal(false)
       setAmount("")
       setMfaCode("")
-    } catch {
-      setPayoutError("Payout failed. Please try again.")
+    } catch (error) {
+      setPayoutError(error instanceof Error ? error.message : "Payout failed. Please try again.")
     }
   }
 
