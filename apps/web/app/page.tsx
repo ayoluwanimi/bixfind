@@ -139,19 +139,11 @@ export default function Home() {
   const [aiLoading, setAiLoading] = useState(false)
   const [aiSuggestion, setAiSuggestion] = useState('')
   const [showMap, setShowMap] = useState(false)
-  const [user, setUser] = useState<any>(() => {
-    const u = storage.getUser()
-    const t = storage.getToken()
-    return (u && t) ? u : null
-  })
+  const [user, setUser] = useState<any>(null)
   const [searchResults, setSearchResults] = useState<any[]>([])
   const [showResults, setShowResults] = useState(false)
   const [selectedCategory, setSelectedCategory] = useState('')
-  const [platformStats, setPlatformStats] = useState(() => {
-    const cached = storage.get('platform_stats_cache')
-    if (cached && cached.providers > 0) return cached
-    return { users: 0, providers: 0, categories: 0, rating: '0.0' }
-  })
+  const [platformStats, setPlatformStats] = useState({ users: 0, providers: 0, categories: 0, rating: '0.0' })
   const [featuredProviders, setFeaturedProviders] = useState<any[]>([])
   const [mapProviders, setMapProviders] = useState<any[]>([])
 
@@ -190,8 +182,12 @@ export default function Home() {
   }, [])
 
   // Fetch live stats from Supabase on mount and periodically
+  // Saved copies are read here, not during render: the page is built ahead of
+  // time, and a first render that differs makes React redraw all of it.
   useEffect(() => {
     let cancelled = false
+    const cached = storage.get('platform_stats_cache')
+    if (cached && cached.providers > 0) setPlatformStats(cached)
     const fetchStats = async () => {
       try {
         const res = await fetch('/api/platform/stats', { signal: AbortSignal.timeout(5000) })
