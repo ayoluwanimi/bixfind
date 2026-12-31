@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { serverError } from "@/lib/api-guard"
 import { createClient } from "@/lib/supabase/server"
 import { db } from "@/lib/db/supabase-db"
 
@@ -16,7 +17,7 @@ export async function GET() {
       .eq("provider_id", user.id)
       .order("created_at", { ascending: false })
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (error) return serverError('provider services', error, 'Could not save your changes')
 
     const services = (data || []).map((s: any) => ({
       id: s.id,
@@ -42,13 +43,17 @@ export async function POST(request: Request) {
     if (authError || !user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
     const body = await request.json()
+    const price = Number(body.price) || 0
+    if (typeof body.name !== "string" || !body.name.trim() || price < 0 || price > 1_000_000_000) {
+      return NextResponse.json({ error: "Enter a name and a valid price" }, { status: 400 })
+    }
     const { data, error } = await db
       .from("services")
       .insert({
-        name: body.name,
-        description: body.description || "",
-        category: body.category || "",
-        price: body.price || 0,
+        name: body.name.trim().slice(0, 200),
+        description: String(body.description || "").slice(0, 5000),
+        category: String(body.category || "").slice(0, 100),
+        price,
         price_type: "fixed",
         provider_id: user.id,
         is_active: true,
@@ -56,7 +61,7 @@ export async function POST(request: Request) {
       .select()
       .single()
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (error) return serverError('provider services', error, 'Could not save your changes')
     return NextResponse.json({ data })
   } catch (error) {
     console.error("POST /api/provider/services error:", error)
@@ -71,13 +76,17 @@ export async function PUT(request: Request) {
     if (authError || !user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
     const body = await request.json()
+    const price = Number(body.price) || 0
+    if (typeof body.name !== "string" || !body.name.trim() || price < 0 || price > 1_000_000_000) {
+      return NextResponse.json({ error: "Enter a name and a valid price" }, { status: 400 })
+    }
     const { data, error } = await db
       .from("services")
       .update({
-        name: body.name,
-        description: body.description || "",
-        category: body.category || "",
-        price: body.price || 0,
+        name: body.name.trim().slice(0, 200),
+        description: String(body.description || "").slice(0, 5000),
+        category: String(body.category || "").slice(0, 100),
+        price,
         is_active: body.active,
         updated_at: new Date().toISOString(),
       })
@@ -86,7 +95,7 @@ export async function PUT(request: Request) {
       .select()
       .single()
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (error) return serverError('provider services', error, 'Could not save your changes')
     return NextResponse.json({ data })
   } catch (error) {
     console.error("PUT /api/provider/services error:", error)
@@ -110,7 +119,7 @@ export async function DELETE(request: Request) {
       .eq("id", id)
       .eq("provider_id", user.id)
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (error) return serverError('provider services', error, 'Could not save your changes')
     return NextResponse.json({ success: true })
   } catch (error) {
     console.error("DELETE /api/provider/services error:", error)

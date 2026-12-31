@@ -17,7 +17,6 @@ export default function ProviderLayout({ children }: { children: React.ReactNode
 
   const onNavigate = useCallback((href: string) => router.push(href), [router])
   const onLogout = useCallback(async () => {
-    try { await fetch('/api/auth/logout', { method: 'POST' }) } catch {}
     storage.clearUser()
     storage.clearToken()
     router.push('/')

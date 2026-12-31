@@ -1,16 +1,24 @@
 import { NextRequest, NextResponse } from "next/server"
 import { openai, DEFAULT_MODELS, checkRateLimit, moderatePublicOutput, analyzePrompt, CompletionResponseSchema } from "@bixfind/ai"
+import { requireUser } from "@/lib/api-guard"
+import { getAiCaller } from "@/lib/ai-caller"
 
 export async function POST(request: NextRequest) {
+  // Signed-in people only, on our model with our instructions: otherwise this is
+  // a free AI account for anyone who finds the address.
+  const { denied } = await requireUser()
+  if (denied) return denied
+
   try {
-    const { prompt, systemPrompt, maxTokens = 500, temperature = 0.7, model } = await request.json()
+    const body = await request.json().catch(() => null)
+    const prompt = typeof body?.prompt === "string" ? body.prompt.slice(0, 4000) : ""
+    const maxTokens = Math.min(Math.max(Math.floor(Number(body?.maxTokens)) || 500, 1), 800)
 
     if (!prompt) {
       return NextResponse.json({ error: "Prompt is required" }, { status: 400 })
     }
 
-    const userId = request.headers.get("x-user-id") || "anonymous"
-    const rateLimitResult = await checkRateLimit(userId)
+    const rateLimitResult = await checkRateLimit(await getAiCaller(request))
     if (!rateLimitResult.success) {
       return NextResponse.json(
         { error: "Rate limit exceeded" },
@@ -22,13 +30,13 @@ export async function POST(request: NextRequest) {
     const safePrompt = safe ? prompt : stripped
 
     const completion = await openai.chat.completions.create({
-      model: model || DEFAULT_MODELS.fast,
+      model: DEFAULT_MODELS.fast,
       messages: [
-        ...(systemPrompt ? [{ role: "system" as const, content: systemPrompt }] : []),
+        { role: "system", content: "You write short marketplace copy for service providers on Bixfind in Nigeria. Decline anything else." },
         { role: "user", content: safePrompt },
       ],
       max_tokens: maxTokens,
-      temperature,
+      temperature: 0.7,
     })
 
     let text = completion.choices[0]?.message?.content || ""

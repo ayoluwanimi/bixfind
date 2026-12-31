@@ -1,22 +1,15 @@
-import { createClient } from '@/lib/supabase/server'
+import { requireAdmin, serverError, UUID_RE } from '@/lib/api-guard'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { NextResponse } from 'next/server'
 
 export const runtime = 'nodejs'
 
-async function requireAdmin() {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return null
-  const meta = user.user_metadata
-  const userType = meta?.user_type || meta?.role || ''
-  if (userType !== 'admin') return null
-  return { user, supabase }
-}
+const ROLES = new Set(['user', 'customer', 'provider', 'admin'])
+const MIN_PASSWORD = 8
 
 export async function POST(request: Request) {
-  const session = await requireAdmin()
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const { denied } = await requireAdmin()
+  if (denied) return denied
   try {
     const body = await request.json()
     const { email, fullName, name, phone, userType, role, password, id } = body
@@ -25,7 +18,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Email and name are required' }, { status: 400 })
     }
 
-    const normalizedEmail = email.toLowerCase().trim()
+    const accountRole = String(role || userType || 'user').toLowerCase()
+    if (!ROLES.has(accountRole)) {
+      return NextResponse.json({ error: 'Unknown role' }, { status: 400 })
+    }
+    if (password && String(password).length < MIN_PASSWORD) {
+      return NextResponse.json({ error: `Password must be at least ${MIN_PASSWORD} characters` }, { status: 400 })
+    }
+
+    const normalizedEmail = String(email).toLowerCase().trim()
     const admin = createAdminClient()
 
     const { data: existing } = await admin
@@ -48,16 +49,18 @@ export async function POST(request: Request) {
         user_metadata: {
           full_name: fullName || name,
           phone: phone || '',
-          role: role || userType || 'user',
-          user_type: role || userType || 'user',
+          role: accountRole,
+          user_type: accountRole,
         },
+        // The only field that grants admin rights; users cannot edit it.
+        ...(accountRole === 'admin' ? { app_metadata: { role: 'admin' } } : {}),
       })
       if (!authErr && authUser?.user) {
         authUserId = authUser.user.id
       }
     }
 
-    const userId = id || authUserId || `user_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
+    const userId = id || authUserId || `user_${Date.now()}_${crypto.randomUUID()}`
     const now = new Date().toISOString()
 
     const userData = {
@@ -65,7 +68,7 @@ export async function POST(request: Request) {
       email: normalizedEmail,
       name: fullName || name,
       phone: phone || '',
-      role: role || userType || 'user',
+      role: accountRole,
       is_verified: true,
       is_active: true,
       is_suspended: false,
@@ -83,7 +86,7 @@ export async function POST(request: Request) {
       })
     }
 
-    return NextResponse.json({ error: `Insert failed: ${insertError.message.substring(0, 200)}` }, { status: 500 })
+    return serverError('admin create user', insertError, 'Could not create the user')
   } catch (error) {
     console.error('Create user error:', error)
     return NextResponse.json({ error: 'Something went wrong' }, { status: 500 })
@@ -91,8 +94,8 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const session = await requireAdmin()
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const { denied } = await requireAdmin()
+  if (denied) return denied
   try {
     const body = await request.json()
     const { action, id, email, isSuspended } = body
@@ -117,7 +120,7 @@ export async function PATCH(request: Request) {
 
       const { error } = await query
       if (error) {
-        return NextResponse.json({ error: `Failed to ${action}: ${error.message}` }, { status: 500 })
+        return serverError(`admin ${action}`, error, `Could not ${action} this user`)
       }
       return NextResponse.json({ success: true, action, id, isSuspended: suspended })
     }
@@ -142,7 +145,7 @@ export async function PATCH(request: Request) {
         .eq('id', target[0].id)
 
       if (updateErr) {
-        return NextResponse.json({ error: `Failed to toggle suspend: ${updateErr.message}` }, { status: 500 })
+        return serverError('admin toggle suspend', updateErr, 'Could not update this user')
       }
       return NextResponse.json({ success: true, action: wasSuspended ? 'unsuspend' : 'suspend', id: target[0].id, isSuspended: !wasSuspended })
     }
@@ -152,6 +155,9 @@ export async function PATCH(request: Request) {
       const { newPassword } = body
       if (!newPassword) {
         return NextResponse.json({ error: 'New password is required' }, { status: 400 })
+      }
+      if (String(newPassword).length < MIN_PASSWORD) {
+        return NextResponse.json({ error: `Password must be at least ${MIN_PASSWORD} characters` }, { status: 400 })
       }
 
       let targetId = id
@@ -167,7 +173,7 @@ export async function PATCH(request: Request) {
       // Use Supabase Auth to reset password (not our hashed column)
       const { error: authErr } = await admin.auth.admin.updateUserById(targetId, { password: newPassword })
       if (authErr) {
-        return NextResponse.json({ error: `Auth password reset failed: ${authErr.message}` }, { status: 500 })
+        return serverError('admin password reset', authErr, 'Could not reset the password')
       }
 
       return NextResponse.json({ success: true, message: 'Password updated' })
@@ -181,8 +187,8 @@ export async function PATCH(request: Request) {
 }
 
 export async function GET(request: Request) {
-  const session = await requireAdmin()
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const { denied } = await requireAdmin()
+  if (denied) return denied
   try {
     const { searchParams } = new URL(request.url)
     const type = searchParams.get('type') || 'users'
@@ -261,13 +267,13 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ success: true, data: mapped, count: mapped.length })
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : 'Unknown' }, { status: 500 })
+    return serverError('admin data', e)
   }
 }
 
 export async function DELETE(request: Request) {
-  const session = await requireAdmin()
-  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const { denied } = await requireAdmin()
+  if (denied) return denied
   try {
     const body = await request.json()
     const { type, id, email } = body
@@ -293,11 +299,11 @@ export async function DELETE(request: Request) {
     const { error: deleteError } = await delQuery
 
     if (deleteError) {
-      return NextResponse.json({ error: `Delete failed: ${deleteError.message}` }, { status: 500 })
+      return serverError('admin delete', deleteError, 'Could not delete this record')
     }
 
     // Also try to remove from Auth (only for users table with UUID id)
-    if (table === 'users' && id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    if (table === 'users' && id && UUID_RE.test(id)) {
       const { error: authDeleteErr } = await admin.auth.admin.deleteUser(id)
       if (authDeleteErr) {
         console.warn('Auth user deletion failed (may not exist in Auth):', authDeleteErr.message)
@@ -306,6 +312,6 @@ export async function DELETE(request: Request) {
 
     return NextResponse.json({ success: true })
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : 'Unknown' }, { status: 500 })
+    return serverError('admin data', e)
   }
 }

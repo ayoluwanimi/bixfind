@@ -13,112 +13,63 @@ export async function GET() {
     }
 
     const now = new Date()
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString()
-    const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay()).toISOString()
+    const startOfDay = (daysAgo: number) =>
+      new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo).getTime()
 
-    // Today's bookings count
-    const { count: todayBookings } = await db
-      .from("bookings")
-      .select("id", { count: "exact", head: true })
-      .eq("provider_id", user.id)
-      .gte("created_at", todayStart)
+    const [today, clients, income, recentBookingRows, recentEntryRows] = await Promise.all([
+      db.from("bookings").select("id", { count: "exact", head: true })
+        .eq("provider_id", user.id).gte("created_at", new Date(startOfDay(0)).toISOString()),
+      db.from("bookings").select("customer_id", { count: "exact" }).eq("provider_id", user.id),
+      // A provider has earned the money once escrow releases it.
+      db.from("wallet_entries").select("amount, created_at")
+        .eq("profile_id", user.id).in("entry_type", ["RELEASE", "CREDIT"])
+        .neq("reference_type", "transfer_failed")
+        .gte("created_at", new Date(startOfDay(6)).toISOString()),
+      db.from("bookings").select("id, status, total_amount, created_at, customer_id")
+        .eq("provider_id", user.id).order("created_at", { ascending: false }).limit(5),
+      db.from("wallet_entries").select("id, entry_type, amount, description, created_at")
+        .eq("profile_id", user.id).order("created_at", { ascending: false }).limit(5),
+    ])
 
-    // Total bookings (all time)
-    const { count: totalBookings } = await db
-      .from("bookings")
-      .select("id", { count: "exact", head: true })
-      .eq("provider_id", user.id)
+    const todayBookings = today.count
+    const totalBookings = clients.count
+    const uniqueClients = new Set((clients.data ?? []).map((r: any) => r.customer_id))
+    const earnedSince = (from: number, to = Infinity) =>
+      (income.data ?? []).reduce((sum: number, e: any) => {
+        const at = new Date(e.created_at).getTime()
+        return at >= from && at < to ? sum + Number(e.amount) : sum
+      }, 0)
 
-    // Active clients (distinct customer_ids from bookings)
-    const { data: clientRows } = await db
-      .from("bookings")
-      .select("customer_id")
-      .eq("provider_id", user.id)
-
-    const uniqueClients = new Set((clientRows ?? []).map((r: any) => r.customer_id))
-
-    // Today's revenue (CREDIT wallet entries today)
-    const { data: todayCredits } = await db
-      .from("wallet_entries")
-      .select("amount")
-      .eq("profile_id", user.id)
-      .eq("entry_type", "CREDIT")
-      .gte("created_at", todayStart)
-
-    const todayRevenue = (todayCredits ?? []).reduce((sum: number, e: any) => sum + Number(e.amount), 0)
-
-    // This week's revenue
-    const { data: weekCredits } = await db
-      .from("wallet_entries")
-      .select("amount")
-      .eq("profile_id", user.id)
-      .eq("entry_type", "CREDIT")
-      .gte("created_at", weekStart)
-
-    const weekRevenue = (weekCredits ?? []).reduce((sum: number, e: any) => sum + Number(e.amount), 0)
-
-    // Weekly breakdown (last 7 days)
-    const weeklyData: number[] = []
-    const dayLabels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-    for (let i = 6; i >= 0; i--) {
-      const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i).toISOString()
-      const dayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i + 1).toISOString()
-      const { data: dayEntries } = await db
-        .from("wallet_entries")
-        .select("amount")
-        .eq("profile_id", user.id)
-        .eq("entry_type", "CREDIT")
-        .gte("created_at", dayStart)
-        .lt("created_at", dayEnd)
-      const dayTotal = (dayEntries ?? []).reduce((sum: number, e: any) => sum + Number(e.amount), 0)
-      // Convert from kobo to naira (amounts in wallet_entries are in kobo/100)
-      weeklyData.push(Math.round(dayTotal))
-    }
-
-    // Recent bookings for activity feed
-    const { data: recentBookings } = await db
-      .from("bookings")
-      .select("id, status, total_amount, created_at, customer_id")
-      .eq("provider_id", user.id)
-      .order("created_at", { ascending: false })
-      .limit(10)
-
-    // Recent wallet entries for activity
-    const { data: recentEntries } = await db
-      .from("wallet_entries")
-      .select("id, entry_type, amount, description, created_at")
-      .eq("profile_id", user.id)
-      .order("created_at", { ascending: false })
-      .limit(10)
+    const todayRevenue = earnedSince(startOfDay(0))
+    const weekRevenue = earnedSince(startOfDay(now.getDay()))
+    const weeklyData = [6, 5, 4, 3, 2, 1, 0].map((day) => Math.round(earnedSince(startOfDay(day), startOfDay(day - 1))))
+    const recentBookings = recentBookingRows.data
+    const recentEntries = recentEntryRows.data
 
     // Build activity feed
-    const activities: Array<{ id: string; type: string; text: string; time: string }> = []
+    const activities: Array<{ id: string; type: string; text: string; time: string; at: string }> = []
 
     for (const booking of (recentBookings ?? []).slice(0, 5)) {
       const timeAgo = getTimeAgo(booking.created_at)
-      if (booking.status === 'completed') {
-        activities.push({ id: `b-${booking.id}`, type: 'booking', text: `Booking completed — ₦${Number(booking.total_amount).toLocaleString()}`, time: timeAgo })
-      } else if (booking.status === 'cancelled') {
-        activities.push({ id: `b-${booking.id}`, type: 'cancel', text: `Booking cancelled`, time: timeAgo })
+      if (String(booking.status).toUpperCase() === 'COMPLETED') {
+        activities.push({ id: `b-${booking.id}`, type: 'booking', text: `Booking completed — ₦${Number(booking.total_amount).toLocaleString()}`, time: timeAgo, at: booking.created_at })
+      } else if (String(booking.status).toUpperCase() === 'CANCELLED') {
+        activities.push({ id: `b-${booking.id}`, type: 'cancel', text: `Booking cancelled`, time: timeAgo, at: booking.created_at })
       } else {
-        activities.push({ id: `b-${booking.id}`, type: 'booking', text: `New booking received — ₦${Number(booking.total_amount).toLocaleString()}`, time: timeAgo })
+        activities.push({ id: `b-${booking.id}`, type: 'booking', text: `New booking received — ₦${Number(booking.total_amount).toLocaleString()}`, time: timeAgo, at: booking.created_at })
       }
     }
 
     for (const entry of (recentEntries ?? []).slice(0, 5)) {
       const timeAgo = getTimeAgo(entry.created_at)
-      if (entry.entry_type === 'CREDIT') {
-        activities.push({ id: `e-${entry.id}`, type: 'payment', text: entry.description || `Payment received — ₦${Math.round(Number(entry.amount)).toLocaleString()}`, time: timeAgo })
+      if (entry.entry_type === 'CREDIT' || entry.entry_type === 'RELEASE') {
+        activities.push({ id: `e-${entry.id}`, type: 'payment', text: entry.description || `Payment received — ₦${Math.round(Number(entry.amount)).toLocaleString()}`, time: timeAgo, at: entry.created_at })
       } else if (entry.entry_type === 'PAYOUT') {
-        activities.push({ id: `e-${entry.id}`, type: 'payment', text: entry.description || `Payout processed`, time: timeAgo })
+        activities.push({ id: `e-${entry.id}`, type: 'payment', text: entry.description || `Payout processed`, time: timeAgo, at: entry.created_at })
       }
     }
 
-    // Sort by most recent and deduplicate
-    activities.sort((a, b) => {
-      // Simple sort by checking if ID starts with same prefix
-      return 0
-    })
+    activities.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
 
     return NextResponse.json({
       stats: {
@@ -128,13 +79,13 @@ export async function GET() {
         week: Math.round(weekRevenue),
       },
       weeklyData,
-      activities: activities.slice(0, 6),
+      activities: activities.slice(0, 6).map(({ at: _at, ...activity }) => activity),
       totalBookings: totalBookings ?? 0,
     })
   } catch (error) {
     console.error("GET /api/provider/dashboard error:", error)
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to fetch dashboard" },
+      { error: "Failed to fetch dashboard" },
       { status: 500 },
     )
   }

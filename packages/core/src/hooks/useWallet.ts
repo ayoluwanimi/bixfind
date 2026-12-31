@@ -66,5 +66,5 @@ export function usePayout() {
     staleTime: 1000 * 60,
   })
 
-  return { requestPayout: requestPayout.mutate, isProcessing: requestPayout.isPending, payoutHistory }
+  return { requestPayout: requestPayout.mutateAsync, isProcessing: requestPayout.isPending, payoutHistory }
 }

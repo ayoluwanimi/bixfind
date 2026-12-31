@@ -115,9 +115,8 @@ export async function GET() {
  * This was the missing piece of the funnel: nothing in the codebase ever
  * wrote to `bookings`, so customers could never book. Validation is
  * server-side; payment/escrow stays a deliberate separate step
- * (POST /api/payments/escrow/hold), so a booking is never silently
- * charged. RLS policy `bookings_customer_insert` enforces the same
- * ownership rule at the DB level for non-admin clients.
+ * (POST /api/payments/paystack/initialize), so a booking is never silently
+ * charged. Browsers cannot write to `bookings` directly; this is the only way in.
  */
 export async function POST(request: Request) {
   try {
@@ -222,7 +221,7 @@ export async function POST(request: Request) {
           escrowState: null,
           // Next step in the money flow, kept explicit and client-driven.
           payment: {
-            escrowHoldUrl: '/api/payments/escrow/hold',
+            initializeUrl: '/api/payments/paystack/initialize',
             amountKobo: Math.round(totalAmount * 100),
           },
         },

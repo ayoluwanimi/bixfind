@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
-import { refundEscrow } from '@/lib/payments/escrow'
+import { ledgerResponse, refundEscrow } from '@/lib/payments/ledger'
 
 export const runtime = 'nodejs'
 
@@ -57,11 +57,8 @@ export async function PATCH(
     if (String(booking.escrow_state) === 'HELD') {
       try {
         await refundEscrow(id, 'Customer cancelled booking')
-      } catch (e: any) {
-        return NextResponse.json(
-          { error: `Could not release the held payment: ${e?.message || 'refund failed'}` },
-          { status: 500 }
-        )
+      } catch (error) {
+        return ledgerResponse('cancel booking refund', error, 'Could not refund the held payment, so the booking was not cancelled')
       }
     }
 

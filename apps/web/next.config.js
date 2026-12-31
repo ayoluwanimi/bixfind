@@ -13,7 +13,7 @@ const nextConfig = {
   poweredByHeader: false,
   reactStrictMode: false,
   experimental: {
-    optimizePackageImports: [],
+    optimizePackageImports: ['lucide-react', 'framer-motion', '@bixfind/ui', '@bixfind/core'],
   },
   async redirects() {
     return [

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
-import { openai, DEFAULT_MODELS, SearchIntentSchema, analyzePrompt } from "@bixfind/ai"
+import { openai, DEFAULT_MODELS, SearchIntentSchema, analyzePrompt, checkRateLimit } from "@bixfind/ai"
+import { getAiCaller } from "@/lib/ai-caller"
 
 export async function POST(request: NextRequest) {
   let searchQuery: string = ""
@@ -7,8 +8,11 @@ export async function POST(request: NextRequest) {
     const { query } = await request.json()
     searchQuery = query || ""
 
-    if (!query || typeof query !== "string") {
+    if (!query || typeof query !== "string" || query.length > 300) {
       return NextResponse.json({ error: "Query is required" }, { status: 400 })
+    }
+    if (!(await checkRateLimit(await getAiCaller(request))).success) {
+      return NextResponse.json({ error: "Rate limit exceeded" }, { status: 429 })
     }
 
     const { safe, stripped } = analyzePrompt(query)

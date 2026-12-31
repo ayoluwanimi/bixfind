@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin'
+import { requireUser, serverError, takeRateLimit, tooManyRequests } from '@/lib/api-guard'
 import { NextResponse } from 'next/server'
 
 export const runtime = 'nodejs'
@@ -45,57 +46,76 @@ async function tryCompressImage(buffer: Buffer, contentType: string): Promise<{ 
   }
 }
 
-const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml']
-const VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime', 'video/x-msvideo']
-const ALL_ALLOWED = [...IMAGE_TYPES, ...VIDEO_TYPES]
+// No SVG: it can carry script, and these files are served publicly.
+const FOLDERS = new Set(['logos', 'products', 'portfolio', 'avatars', 'websites', 'services', 'music', 'hotel'])
+
+/** Decide the type from the file's own bytes. The name and declared type are the caller's word. */
+function sniffType(b: Buffer): { type: string; ext: string } | null {
+  if (b.length < 12) return null
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { type: 'image/jpeg', ext: 'jpg' }
+  if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { type: 'image/png', ext: 'png' }
+  const head = b.toString('latin1', 0, 12)
+  if (head.startsWith('GIF87a') || head.startsWith('GIF89a')) return { type: 'image/gif', ext: 'gif' }
+  if (head.startsWith('RIFF') && head.endsWith('WEBP')) return { type: 'image/webp', ext: 'webp' }
+  if (head.startsWith('RIFF') && head.endsWith('AVI ')) return { type: 'video/x-msvideo', ext: 'avi' }
+  if (head.slice(4, 8) === 'ftyp') {
+    return head.slice(8, 10) === 'qt' ? { type: 'video/quicktime', ext: 'mov' } : { type: 'video/mp4', ext: 'mp4' }
+  }
+  if (b.readUInt32BE(0) === 0x1a45dfa3) return { type: 'video/webm', ext: 'webm' }
+  return null
+}
 
 export async function POST(request: Request) {
+  const { user, denied } = await requireUser('Sign in to upload files')
+  if (denied) return denied
+  if (!takeRateLimit(`upload:${user.id}`, 30, 60_000)) return tooManyRequests()
+
   try {
     const formData = await request.formData()
-    const file = formData.get('file') as File | null
-    const userId = formData.get('userId') as string | null
-    const folder = formData.get('folder') as string || 'logos'
+    const file = formData.get('file')
+    const requested = String(formData.get('folder') || 'logos')
+    const folder = FOLDERS.has(requested) ? requested : 'uploads'
 
-    if (!file) {
+    if (!(file instanceof File)) {
       return NextResponse.json({ error: 'No file provided' }, { status: 400 })
     }
 
-    const isVideo = VIDEO_TYPES.includes(file.type)
+    const isVideo = file.type.startsWith('video/')
     const maxSize = isVideo ? 50 * 1024 * 1024 : 10 * 1024 * 1024
     if (file.size > maxSize) {
       return NextResponse.json({ error: `File too large (max ${isVideo ? '50MB' : '10MB'})` }, { status: 400 })
     }
 
-    if (!ALL_ALLOWED.includes(file.type)) {
-      return NextResponse.json({ error: 'Invalid file type' }, { status: 400 })
+    let buffer = Buffer.from(await file.arrayBuffer())
+    const sniffed = sniffType(buffer)
+    if (!sniffed || sniffed.type.startsWith('video/') !== isVideo) {
+      return NextResponse.json({ error: 'Use a JPG, PNG, GIF, WebP, MP4, WebM or MOV file' }, { status: 400 })
     }
 
     const admin = createAdminClient()
-    let buffer = Buffer.from(await file.arrayBuffer())
-    let uploadType = file.type
-    let ext = file.name.split('.').pop() || (isVideo ? 'mp4' : 'png')
+    let uploadType = sniffed.type
+    let ext = sniffed.ext
 
-    if (IMAGE_TYPES.includes(file.type) && file.type !== 'image/svg+xml' && file.type !== 'image/gif') {
-      const compressed = await tryCompressImage(buffer, file.type)
+    if (!isVideo && uploadType !== 'image/gif') {
+      const compressed = await tryCompressImage(buffer, uploadType)
       buffer = Buffer.from(compressed.buffer)
       uploadType = compressed.type
-      ext = compressed.type.includes('png') ? 'png' : 'jpg'
+      ext = compressed.type.split('/')[1].replace('jpeg', 'jpg')
     }
 
     const storageFolder = isVideo ? 'videos' : 'images'
-    const fileName = `${folder}/${userId || 'anon'}/${Date.now()}.${ext}`
+    const fileName = `${folder}/${user.id}/${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${ext}`
     const { error } = await admin.storage
       .from(storageFolder)
       .upload(fileName, buffer, { contentType: uploadType, upsert: false })
 
     if (error) {
-      return NextResponse.json({ error: `Upload failed: ${error.message}` }, { status: 500 })
+      return serverError('upload', error, 'Upload failed. Please try again.')
     }
 
     const { data: { publicUrl } } = admin.storage.from(storageFolder).getPublicUrl(fileName)
     return NextResponse.json({ url: publicUrl, path: fileName, originalSize: file.size, newSize: buffer.length, type: isVideo ? 'video' : 'image' })
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err)
-    return NextResponse.json({ error: msg }, { status: 500 })
+    return serverError('upload', err, 'Upload failed. Please try again.')
   }
 }

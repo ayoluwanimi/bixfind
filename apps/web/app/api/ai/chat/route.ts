@@ -1,15 +1,17 @@
 import { NextRequest, NextResponse } from "next/server"
 import { openai, DEFAULT_MODELS, analyzePrompt, redactInput, moderatePublicOutput, checkRateLimit, ChatResponseSchema } from "@bixfind/ai"
+import { getAiCaller } from "@/lib/ai-caller"
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
-    const { message, mode = "find", history = [] } = body
+    const message = typeof body?.message === "string" ? body.message.trim().slice(0, 2000) : ""
+    const mode = typeof body?.mode === "string" ? body.mode : "find"
+    const history = Array.isArray(body?.history) ? body.history : []
+    if (!message) return NextResponse.json({ error: "Message is required" }, { status: 400 })
 
-    const userId = request.headers.get("x-user-id") || "anonymous"
-    const sessionId = request.headers.get("x-session-id") || `sess_${Date.now()}`
 
-    const rateLimitResult = await checkRateLimit(userId)
+    const rateLimitResult = await checkRateLimit(await getAiCaller(request))
     if (!rateLimitResult.success) {
       return NextResponse.json(
         { error: "Rate limit exceeded", resetAt: rateLimitResult.reset },
@@ -38,8 +40,8 @@ export async function POST(request: NextRequest) {
       messages: [
         { role: "system", content: systemPrompts[mode] || systemPrompts.find },
         ...history.slice(-10).map((m: any) => ({
-          role: m.role === "assistant" ? "assistant" : "user",
-          content: m.content,
+          role: m?.role === "assistant" ? "assistant" : "user",
+          content: String(m?.content ?? "").slice(0, 2000),
         })),
         { role: "user", content: redacted },
       ],

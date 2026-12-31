@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
+import { requireAdmin } from '@/lib/api-guard'
 
 export const runtime = "nodejs"
 
@@ -379,6 +380,8 @@ const SEED_DATA: Array<{ service_name: string; synonym: string; language: string
 ]
 
 export async function POST() {
+  const { denied } = await requireAdmin()
+  if (denied) return denied
   try {
     const admin = createAdminClient()
 

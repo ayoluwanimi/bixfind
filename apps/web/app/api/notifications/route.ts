@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { intParam } from "@/lib/api-guard"
 import { createClient } from "@/lib/supabase/server"
 
 export const runtime = "nodejs"
@@ -13,7 +14,7 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url)
     const cursor = searchParams.get("cursor")
-    const limit = Math.min(parseInt(searchParams.get("limit") ?? "20", 10), 50)
+    const limit = intParam(searchParams.get("limit"), 20, 1, 50)
     const countOnly = searchParams.get("count") === "true"
 
     if (countOnly) {
