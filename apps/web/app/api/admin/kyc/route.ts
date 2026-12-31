@@ -8,8 +8,9 @@ async function requireAdmin() {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return null
-  const meta = user.user_metadata
-  if (meta?.user_type !== 'admin') return null
+  const meta = user.user_metadata || {}
+  // The role may sit in either field, so accept both.
+  if ((meta.user_type || meta.role || '') !== 'admin') return null
   return { user, supabase }
 }
 

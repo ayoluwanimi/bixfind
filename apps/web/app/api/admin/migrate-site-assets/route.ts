@@ -9,7 +9,8 @@ export const dynamic = 'force-dynamic'
 /**
  * One-off migration for websites that still hold base64 photos in their row.
  * Runs where the service role key already exists, so it can be triggered from
- * a browser or curl without that key being present locally.
+ * a browser or curl without that key being present locally. The caller must be
+ * signed in with the role "admin"; no role is refused.
  *
  * GET  /api/admin/migrate-site-assets          report only, changes nothing
  * POST /api/admin/migrate-site-assets          rewrite every matching row
@@ -27,8 +28,10 @@ async function getAdmin() {
   }
   const meta = user.user_metadata || {}
   const role = meta.user_type || meta.role || ''
-  // Same rule as the rest of /api/admin: an explicit non-admin role is refused.
-  if (role && role !== 'admin') {
+  // Same rule as the rest of /api/admin: the role must be exactly "admin".
+  // A signed-in account with no role gets nothing, because this route rewrites
+  // rows with the service-role key.
+  if (role !== 'admin') {
     return { error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) } as const
   }
   return { admin: createAdminClient() } as const

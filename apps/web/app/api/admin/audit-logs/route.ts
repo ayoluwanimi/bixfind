@@ -16,10 +16,22 @@ function getUserAgent(request: Request): string {
   return request.headers.get('user-agent') || ''
 }
 
+/**
+ * This route reads and writes audit rows with the service-role key, so the
+ * caller's role must be exactly "admin". An account with no role is refused.
+ */
+async function requireAdmin() {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return null
+  const meta = user.user_metadata || {}
+  const role = meta.user_type || meta.role || ''
+  return role === 'admin' ? user : null
+}
+
 export async function POST(request: Request) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await requireAdmin()
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
     const body = await request.json()
@@ -53,8 +65,7 @@ export async function POST(request: Request) {
 
 export async function GET(request: Request) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await requireAdmin()
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
     const { searchParams } = new URL(request.url)

@@ -23,8 +23,9 @@ function isAdmin(user: { user_metadata?: Record<string, any> } | null): boolean 
   if (!user) return false
   const meta = user.user_metadata || {}
   const role = meta.user_type || meta.role || ''
-  // Only enforce when the account carries an explicit non-admin role
-  return !role || role === 'admin'
+  // The role must be exactly "admin". An account with no role is refused,
+  // because this route reads and writes rows with the service-role key.
+  return role === 'admin'
 }
 
 export async function GET(request: Request) {

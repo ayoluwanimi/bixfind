@@ -17,7 +17,8 @@ export async function GET() {
 
     const meta = user.user_metadata || {}
     const role = meta.user_type || meta.role || ''
-    if (role && role !== 'admin') {
+    // Must be exactly "admin": an account with no role is refused.
+    if (role !== 'admin') {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
