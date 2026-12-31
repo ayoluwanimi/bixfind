@@ -1,3 +1,5 @@
+const APP_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://bixfind.indevs.in'
+
 // Email templates for Resend
 export const emailTemplates = {
   verificationEmail: (code: string, email: string) => ({
@@ -33,7 +35,7 @@ export const emailTemplates = {
         <div style="padding: 20px; background-color: #f9fafb;">
           <p>Your account has been successfully created. You're now part of Bixfind.</p>
           <p style="margin-top: 20px;">
-            <a href="https://bixfind.netlify.app/dashboard" 
+            <a href="${APP_URL}/dashboard" 
                style="background-color: #1e40af; color: white; padding: 10px 20px; text-decoration: none; border-radius: 4px; display: inline-block;">
               Go to Dashboard
             </a>
