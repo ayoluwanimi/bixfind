@@ -1,16 +1,16 @@
 import { NextRequest, NextResponse } from "next/server"
 import { moderateImage, checkRateLimit } from "@bixfind/ai"
+import { getAiCaller } from "@/lib/ai-caller"
 
 export async function POST(request: NextRequest) {
   try {
     const { imageUrl } = await request.json()
 
-    if (!imageUrl || typeof imageUrl !== "string") {
+    if (typeof imageUrl !== "string" || !/^https:\/\//.test(imageUrl) || imageUrl.length > 2048) {
       return NextResponse.json({ error: "imageUrl is required" }, { status: 400 })
     }
 
-    const userId = request.headers.get("x-user-id") || "anonymous"
-    const rateLimitResult = await checkRateLimit(userId)
+    const rateLimitResult = await checkRateLimit(await getAiCaller(request))
     if (!rateLimitResult.success) {
       return NextResponse.json({ error: "Rate limit exceeded" }, { status: 429 })
     }
@@ -25,6 +25,7 @@ export async function POST(request: NextRequest) {
     })
   } catch (error) {
     console.error("[Moderate Image] Error:", error)
-    return NextResponse.json({ safe: true, action: "pass", categories: [], moderatedUrl: null }, { status: 200 })
+    // Not checked is not the same as safe.
+    return NextResponse.json({ error: "Could not check this image" }, { status: 503 })
   }
 }

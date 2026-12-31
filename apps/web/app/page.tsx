@@ -119,13 +119,13 @@ const serviceKeywords: Record<string, string[]> = {
 
 const features = [
   { icon: Zap, title: 'Quick & Easy', desc: 'Find services in seconds with AI', color: 'text-yellow-500', bg: 'bg-yellow-100' },
-  { icon: Users, title: 'Trusted Providers', desc: 'Verified professionals', color: 'text-green-500', bg: 'bg-green-100' },
+  { icon: Users, title: 'Provider websites', desc: 'A real page for every business', color: 'text-green-500', bg: 'bg-green-100' },
   { icon: CheckCircle, title: 'Map View', desc: 'Find providers near you', color: 'text-blue-500', bg: 'bg-blue-100' },
   { icon: Bell, title: 'Push Notifications', desc: 'Get instant updates', color: 'text-purple-500', bg: 'bg-purple-100' },
 ]
 
 const providerBenefits = [
-  { icon: Shield, title: 'Verified & Trusted', desc: 'Every provider is vetted for quality and reliability', color: 'from-blue-500 to-blue-600', textColor: 'text-blue-600' },
+  { icon: Shield, title: 'Their own page', desc: 'Each provider publishes and edits their own website', color: 'from-blue-500 to-blue-600', textColor: 'text-blue-600' },
   { icon: Clock3, title: 'Fast Response', desc: 'Get replies within minutes, not hours', color: 'from-emerald-500 to-emerald-600', textColor: 'text-emerald-600' },
   { icon: TrendingUp, title: 'Fair Pricing', desc: 'Transparent quotes with no hidden fees', color: 'from-purple-500 to-purple-600', textColor: 'text-purple-600' },
   { icon: ThumbsUp, title: 'Satisfaction Guaranteed', desc: 'Not happy? Get your money back', color: 'from-orange-500 to-orange-600', textColor: 'text-orange-600' },
@@ -139,19 +139,11 @@ export default function Home() {
   const [aiLoading, setAiLoading] = useState(false)
   const [aiSuggestion, setAiSuggestion] = useState('')
   const [showMap, setShowMap] = useState(false)
-  const [user, setUser] = useState<any>(() => {
-    const u = storage.getUser()
-    const t = storage.getToken()
-    return (u && t) ? u : null
-  })
+  const [user, setUser] = useState<any>(null)
   const [searchResults, setSearchResults] = useState<any[]>([])
   const [showResults, setShowResults] = useState(false)
   const [selectedCategory, setSelectedCategory] = useState('')
-  const [platformStats, setPlatformStats] = useState(() => {
-    const cached = storage.get('platform_stats_cache')
-    if (cached && cached.providers > 0) return cached
-    return { users: 0, providers: 0, categories: 0, rating: '0.0' }
-  })
+  const [platformStats, setPlatformStats] = useState({ users: 0, providers: 0, categories: 0, rating: '0.0' })
   const [featuredProviders, setFeaturedProviders] = useState<any[]>([])
   const [mapProviders, setMapProviders] = useState<any[]>([])
 
@@ -190,8 +182,12 @@ export default function Home() {
   }, [])
 
   // Fetch live stats from Supabase on mount and periodically
+  // Saved copies are read here, not during render: the page is built ahead of
+  // time, and a first render that differs makes React redraw all of it.
   useEffect(() => {
     let cancelled = false
+    const cached = storage.get('platform_stats_cache')
+    if (cached && cached.providers > 0) setPlatformStats(cached)
     const fetchStats = async () => {
       try {
         const res = await fetch('/api/platform/stats', { signal: AbortSignal.timeout(5000) })
@@ -1048,8 +1044,8 @@ const handleCategoryClick = async (category: string) => {
             transition={{ delay: 0.6, duration: 0.6 }}
             className="text-xl md:text-2xl text-white/70 mb-10 max-w-3xl mx-auto leading-relaxed"
           >
-            Connect with verified professionals in your area. From home repairs to personal care
-            <span className="text-white/90 font-medium"> book in seconds</span>, not hours.
+            Connect with local service providers across Nigeria. From home repairs to personal care,
+            <span className="text-white/90 font-medium"> find them in seconds</span>, not hours.
           </motion.p>
 
           {/* Search Bar */}
@@ -1134,20 +1130,12 @@ const handleCategoryClick = async (category: string) => {
             className="flex flex-wrap items-center justify-center gap-8 mt-12"
           >
             <div className="flex items-center gap-2">
-              <Shield className="w-5 h-5 text-green-400" />
-              <span className="text-white/70 text-sm">100% Verified</span>
+              <Globe className="w-5 h-5 text-green-400" />
+              <span className="text-white/70 text-sm">Free provider websites</span>
             </div>
             <div className="flex items-center gap-2">
-              <Star className="w-5 h-5 text-yellow-400 fill-yellow-400" />
-              <span className="text-white/70 text-sm">Escrow Protected</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <Clock className="w-5 h-5 text-blue-400" />
-              <span className="text-white/70 text-sm">24/7 Support</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <CreditCard className="w-5 h-5 text-purple-400" />
-              <span className="text-white/70 text-sm">Secure Payment</span>
+              <MapPin className="w-5 h-5 text-yellow-400" />
+              <span className="text-white/70 text-sm">Built for Nigeria</span>
             </div>
           </motion.div>
         </div>
@@ -1234,7 +1222,7 @@ const handleCategoryClick = async (category: string) => {
                     (provider.sectionContent?.servicesContent?.split('\n').filter((s: string) => s.trim()) || [])
                   const providerService = provider.service || provider.category || services[0] || 'Service Provider'
                   const providerName = provider.name || provider.fullName || provider.businessName || provider.displayName || 'Provider'
-                  const providerRating = provider.rating || 4.5
+                  const providerRating = provider.rating
                   const providerReviews = provider.reviews || 0
 
                   return (
@@ -1273,11 +1261,15 @@ const handleCategoryClick = async (category: string) => {
                             ))}
                           </div>
 
-                          <div className="flex items-center gap-1">
-                            <Star className="w-4 h-4 text-yellow-400 fill-yellow-400" />
-                            <span className="font-semibold text-gray-900">{providerRating}</span>
-                            <span className="text-sm text-gray-500">({providerReviews})</span>
-                          </div>
+                          {providerRating ? (
+                            <div className="flex items-center gap-1">
+                              <Star className="w-4 h-4 text-yellow-400 fill-yellow-400" />
+                              <span className="font-semibold text-gray-900">{providerRating}</span>
+                              <span className="text-sm text-gray-500">({providerReviews})</span>
+                            </div>
+                          ) : (
+                            <p className="text-sm text-gray-500">No reviews yet</p>
+                          )}
                         </div>
 
                         <div className="px-5 pb-5 flex gap-2">
@@ -1460,8 +1452,8 @@ const handleCategoryClick = async (category: string) => {
           <p className="text-center text-sm text-gray-500 mt-4">
             <MapPin className="w-4 h-4 inline mr-1" />
             {mapProviders.length > 0
-              ? `Showing ${mapProviders.length} verified provider${mapProviders.length !== 1 ? 's' : ''} across Nigeria`
-              : 'Map loads providers with registered locations'}
+              ? `Showing ${mapProviders.length} provider${mapProviders.length !== 1 ? 's' : ''} with a location`
+              : 'Providers appear here once they add a location'}
           </p>
         </div>
       </section>
@@ -1621,7 +1613,7 @@ const handleCategoryClick = async (category: string) => {
           transition={{ duration: 0.6 }}
         >
           <h2 className="text-4xl font-bold text-white mb-6">Ready to Get Started?</h2>
-          <p className="text-xl text-blue-100 mb-8">Join thousands of customers and providers on Bixfind today</p>
+          <p className="text-xl text-blue-100 mb-8">Open an account, or put your business online in minutes</p>
           {!user && (
             <motion.div 
               className="flex gap-4 justify-center flex-col md:flex-row"

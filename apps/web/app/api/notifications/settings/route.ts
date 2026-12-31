@@ -1,7 +1,23 @@
 import { NextResponse } from "next/server"
+import { z } from "zod"
 import { createClient } from "@/lib/supabase/server"
 
 export const runtime = "nodejs"
+
+const TIME = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/).nullable()
+
+// Only these fields. Passing the body straight through let a caller write to
+// any column, including whose settings the row belongs to.
+const settingsSchema = z.object({
+  preferences: z
+    .array(z.object({ type: z.string().max(40), in_app: z.boolean(), push: z.boolean(), email: z.boolean() }))
+    .max(30)
+    .optional(),
+  push_enabled: z.boolean().optional(),
+  email_enabled: z.boolean().optional(),
+  quiet_hours_start: TIME.optional(),
+  quiet_hours_end: TIME.optional(),
+})
 
 const DEFAULT_PREFERENCES = [
   { type: "BOOKING_NEW", in_app: true, push: true, email: true },
@@ -58,7 +74,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
-    const body = await request.json()
+    const parsed = settingsSchema.safeParse(await request.json().catch(() => null))
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Those settings are not valid" }, { status: 400 })
+    }
+    const body = parsed.data
 
     const { data: existing } = await supabase
       .from("notification_settings")

@@ -1,6 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
-import { createClient } from '@/lib/supabase/server'
 import { noticeSearchEngines } from '@/lib/seo'
+import { persistInlineImages } from '@/lib/site-image-storage'
+import { getSessionUser, serverError } from '@/lib/api-guard'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 
@@ -55,13 +56,7 @@ const RESERVED_SLUGS = new Set([
 
 /** Server-side session identity — the request body can never claim another user. */
 async function getSessionUserId(): Promise<string | null> {
-  try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    return user?.id ?? null
-  } catch {
-    return null
-  }
+  return (await getSessionUser())?.id ?? null
 }
 
 export async function POST(request: Request) {
@@ -97,14 +92,22 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'This slug is already taken' }, { status: 409 })
     }
 
+    // Move any base64 photos out of the row and into storage. A picture that
+    // cannot be uploaded is left inline, where /api/site-asset still serves it.
+    const persisted = await persistInlineImages(
+      admin,
+      { blocks: d.blocks, logoUrl: d.logoUrl ?? null },
+      userId
+    )
+
     const publishedData: Record<string, any> = {
-      blocks: JSON.stringify(d.blocks),
+      blocks: JSON.stringify(persisted.value.blocks),
       template_id: d.templateId || 'minimal',
       palette_id: d.paletteId || 'ocean',
       font_pair_id: d.fontPairId || 'modern-sans',
       density: d.density || 'comfortable',
       custom_colors: d.customColors ? JSON.stringify(d.customColors) : null,
-      logo_url: d.logoUrl || null,
+      logo_url: persisted.value.logoUrl || null,
       is_published: true,
       published_at: now,
       updated_at: now,
@@ -145,7 +148,7 @@ export async function POST(request: Request) {
         .update(publishedData)
         .eq('id', existingSite[0].id)
 
-      if (error) return NextResponse.json({ error: `Publish failed: ${error.message}` }, { status: 500 })
+      if (error) return serverError('website publish', error, 'Publish failed. Please try again.')
       await audit(admin, userId, 'website_published', slug)
       // Best-effort: refresh the sitemap and ping engines about the new page
       await noticeSearchEngines(`/p/${slug}`)
@@ -159,14 +162,13 @@ export async function POST(request: Request) {
       .select('id')
       .single()
 
-    if (error) return NextResponse.json({ error: `Publish failed: ${error.message}` }, { status: 500 })
+    if (error) return serverError('website publish', error, 'Publish failed. Please try again.')
     await audit(admin, userId, 'website_published', slug)
     // Best-effort: refresh the sitemap and ping engines about the new page
     await noticeSearchEngines(`/p/${slug}`)
     return NextResponse.json({ success: true, slug, url: `/p/${slug}`, id: created.id })
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err)
-    return NextResponse.json({ error: msg }, { status: 500 })
+    return serverError('website publish', err, 'Publish failed. Please try again.')
   }
 }
 

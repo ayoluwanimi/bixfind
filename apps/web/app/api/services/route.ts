@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { UUID_RE } from '@/lib/api-guard'
 import { createAdminClient } from '@/lib/supabase/admin'
 
 export const runtime = 'nodejs'
@@ -8,7 +9,7 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url)
     const providerId = searchParams.get('provider_id')
 
-    if (!providerId) {
+    if (!providerId || !UUID_RE.test(providerId)) {
       return NextResponse.json({ data: [], error: 'provider_id required' }, { status: 400 })
     }
 
@@ -26,10 +27,11 @@ export async function GET(request: Request) {
     const { data, error } = await query.order('created_at', { ascending: false })
 
     if (error) {
-      return NextResponse.json({ data: [], error: error.message }, { status: 200 })
+      console.error('services read:', error)
+      return NextResponse.json({ data: [], error: 'Could not load services' }, { status: 200 })
     }
 
-    return NextResponse.json({ data: data || [] })
+    return NextResponse.json({ data: (data || []).map(({ metadata: _private, ...service }: any) => service) })
   } catch {
     return NextResponse.json({ data: [] })
   }

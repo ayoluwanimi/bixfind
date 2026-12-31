@@ -1,28 +1,17 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { getClientIp, serverError, takeRateLimit, tooManyRequests } from '@/lib/api-guard'
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
 
-const RATE_LIMIT_WINDOW = 60_000 // 1 minute
-const MAX_ATTEMPTS = 5
-
-const rateMap = new Map<string, { count: number; resetAt: number }>()
-
-function getIp(request: Request): string {
-  return request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
-    || request.headers.get('x-real-ip') || 'unknown'
-}
-
-function checkRateLimit(ip: string): boolean {
-  const now = Date.now()
-  const entry = rateMap.get(ip)
-  if (!entry || now > entry.resetAt) {
-    rateMap.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW })
-    return true
-  }
-  if (entry.count >= MAX_ATTEMPTS) return false
-  entry.count++
-  return true
-}
+// Accounts can only be opened as one of these. Admins are made by an admin.
+const signupSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Enter a valid email address').max(254),
+  password: z.string().min(8, 'Password must be at least 8 characters').max(72, 'Password must be at most 72 characters'),
+  fullName: z.string().trim().min(1, 'Name is required').max(120),
+  phone: z.string().trim().max(30).default(''),
+  userType: z.enum(['customer', 'user', 'provider']).catch('customer'),
+})
 
 async function supabaseUpsertUser(supabaseUserId: string, email: string, fullName: string, phone: string, userType: string) {
   try {
@@ -51,21 +40,18 @@ async function supabaseUpsertUser(supabaseUserId: string, email: string, fullNam
 }
 
 export async function POST(request: Request) {
-  const ip = getIp(request)
-  if (!checkRateLimit(ip)) {
-    return NextResponse.json({ error: 'Too many signup attempts. Try again later.' }, { status: 429 })
+  if (!takeRateLimit(`signup:${getClientIp(request)}`, 5, 60_000)) {
+    return tooManyRequests('Too many signup attempts. Try again later.')
   }
 
   try {
-    const { email, password, fullName, name, phone, userType, role, referredBy } = await request.json()
-    const displayName = fullName || name
-
-    if (!email || !password || !displayName) {
-      return NextResponse.json({ error: 'Email, password, and name are required' }, { status: 400 })
+    const body = await request.json().catch(() => ({}))
+    const parsed = signupSchema.safeParse({ ...body, fullName: body?.fullName || body?.name, phone: body?.phone || '' })
+    if (!parsed.success) {
+      return NextResponse.json({ error: parsed.error.issues[0]?.message || 'Check your details' }, { status: 400 })
     }
-
-    const normalizedEmail = email.toLowerCase().trim()
-    const effectiveUserType = role || userType || 'customer'
+    const { email: normalizedEmail, password, fullName: displayName, phone, userType: effectiveUserType } = parsed.data
+    const referredBy = body?.referredBy
     const metadata = {
       full_name: displayName,
       phone: phone || '',
@@ -84,7 +70,8 @@ export async function POST(request: Request) {
       })
 
       if (createErr) {
-        return NextResponse.json({ error: createErr.message }, { status: 400 })
+        console.warn('signup failed:', createErr.message)
+        return NextResponse.json({ error: 'Could not create this account. If you already have one, sign in instead.' }, { status: 400 })
       }
 
       // Insert into Supabase's public.users table so admin & homepage counters update
@@ -109,7 +96,7 @@ export async function POST(request: Request) {
       return NextResponse.json({
         success: true,
         user: signedIn.user,
-        session: signedIn.session,
+        session: sessionFlag(signedIn.session),
       })
     }
 
@@ -122,7 +109,8 @@ export async function POST(request: Request) {
     })
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 400 })
+      console.warn('signup failed:', error.message)
+      return NextResponse.json({ error: 'Could not create this account. If you already have one, sign in instead.' }, { status: 400 })
     }
 
     // Insert into Supabase DB
@@ -145,7 +133,7 @@ export async function POST(request: Request) {
           return NextResponse.json({
             success: true,
             user: signedIn.user,
-            session: signedIn.session,
+            session: sessionFlag(signedIn.session),
           })
         }
       } catch {
@@ -156,12 +144,16 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
       user: data.user,
-      session: data.session,
+      session: sessionFlag(data.session),
     })
   } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error)
-    return NextResponse.json({ error: 'Something went wrong', detail: msg }, { status: 500 })
+    return serverError('signup', error)
   }
+}
+
+/** The real session is in the auth cookies; the page only needs to know it exists. */
+function sessionFlag(session: { expires_at?: number } | null) {
+  return session ? { access_token: 'cookie', expires_at: session.expires_at } : null
 }
 
 function getAdminClient() {

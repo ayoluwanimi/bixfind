@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { Search, Star, MapPin, Filter, X } from 'lucide-react'
 import Link from 'next/link'
+import { trackEvent } from '@/lib/analytics'
 
 type ProviderCard = {
   id: string
@@ -67,6 +68,7 @@ export default function SearchPage() {
     if (query.trim()) {
       router.push(`/search?q=${encodeURIComponent(query.trim())}`)
       doSearch(query.trim(), sort)
+      trackEvent('search', query.trim())
     }
   }
 

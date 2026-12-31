@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { safeFilterText } from '@/lib/api-guard'
 import { createClient } from '@supabase/supabase-js'
 
 export const runtime = 'nodejs'
@@ -28,13 +29,13 @@ export async function GET(request: Request) {
       .limit(100)
 
     if (category) {
-      query = query.ilike('primary_category', `%${category}%`)
+      query = query.ilike('primary_category', `%${safeFilterText(category)}%`)
     }
 
     const { data, error } = await query
 
     if (error) {
-      return NextResponse.json({ providers: [], total: 0, debug: error.message }, { status: 200 })
+      return NextResponse.json({ providers: [], total: 0 }, { status: 200 })
     }
 
     let providers = (data || []).map((p: any) => ({
@@ -44,7 +45,6 @@ export async function GET(request: Request) {
       lat: Number(p.latitude),
       lng: Number(p.longitude),
       address: p.address || [p.city, p.state].filter(Boolean).join(', '),
-      rating: 4.5,
       logo_url: p.logo_url || '',
       city: p.city || '',
       state: p.state || '',

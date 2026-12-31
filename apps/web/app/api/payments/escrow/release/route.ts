@@ -1,45 +1,26 @@
-import { NextResponse } from "next/server"
-import { createClient } from "@/lib/supabase/server"
-import { releaseEscrow } from "@/lib/payments/escrow"
+import { NextResponse } from 'next/server'
+import { isAdminUser, requireUser, UUID_RE } from '@/lib/api-guard'
+import { db } from '@/lib/db/supabase-db'
+import { ledgerResponse, releaseEscrow } from '@/lib/payments/ledger'
 
-export const runtime = "nodejs"
+export const runtime = 'nodejs'
 
+/** Pays the provider. Only the customer who paid, or an admin, may do it. */
 export async function POST(request: Request) {
+  const { user, denied } = await requireUser()
+  if (denied) return denied
   try {
-    const supabase = await createClient()
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-    if (authError || !user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    const bookingId = String((await request.json().catch(() => null))?.bookingId || '')
+    if (!UUID_RE.test(bookingId)) {
+      return NextResponse.json({ error: 'bookingId required' }, { status: 400 })
     }
-
-    const body = await request.json()
-    const { bookingId } = body
-    if (!bookingId) {
-      return NextResponse.json({ error: "bookingId required" }, { status: 400 })
+    const { data: booking } = await db.from('bookings').select('customer_id').eq('id', bookingId).maybeSingle()
+    if (!booking) return NextResponse.json({ error: 'Booking not found' }, { status: 404 })
+    if (booking.customer_id !== user.id && !isAdminUser(user)) {
+      return NextResponse.json({ error: 'Only the customer can release this payment' }, { status: 403 })
     }
-
-    const { data: booking } = await supabase
-      .from("bookings")
-      .select("customer_id, provider_id")
-      .eq("id", bookingId)
-      .single()
-
-    if (!booking) {
-      return NextResponse.json({ error: "Booking not found" }, { status: 404 })
-    }
-
-    if (booking.customer_id !== user.id && booking.provider_id !== user.id) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-    }
-
-    const result = await releaseEscrow(bookingId)
-
-    return NextResponse.json(result)
+    return NextResponse.json(await releaseEscrow(bookingId))
   } catch (error) {
-    console.error("POST /api/payments/escrow/release error:", error)
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Escrow release failed" },
-      { status: 500 },
-    )
+    return ledgerResponse('POST /api/payments/escrow/release', error, 'Could not release the payment')
   }
 }

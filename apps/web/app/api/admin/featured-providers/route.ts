@@ -1,12 +1,11 @@
-import { createClient } from '@/lib/supabase/server'
+import { requireAdmin, serverError } from '@/lib/api-guard'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { NextResponse } from 'next/server'
 
 export async function GET() {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    const { denied } = await requireAdmin()
+    if (denied) return denied
 
     const admin = createAdminClient()
     const { data, error } = await admin
@@ -14,7 +13,7 @@ export async function GET() {
       .select('*')
       .order('featured_at', { ascending: false })
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (error) return serverError('featured providers', error, 'Could not update featured providers')
     return NextResponse.json({ data: data || [] })
   } catch (err) {
     return NextResponse.json({ error: 'Failed to fetch featured providers' }, { status: 500 })
@@ -23,9 +22,8 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    const { denied } = await requireAdmin()
+    if (denied) return denied
 
     const body = await request.json()
     const { providerId, businessName, logoUrl, primaryCategory, city, state, description } = body
@@ -60,7 +58,7 @@ export async function POST(request: Request) {
       .select()
       .single()
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (error) return serverError('featured providers', error, 'Could not update featured providers')
     return NextResponse.json({ data })
   } catch (err) {
     return NextResponse.json({ error: 'Failed to feature provider' }, { status: 500 })
@@ -69,9 +67,8 @@ export async function POST(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    const { denied } = await requireAdmin()
+    if (denied) return denied
 
     const { searchParams } = new URL(request.url)
     const providerId = searchParams.get('id')
@@ -83,7 +80,7 @@ export async function DELETE(request: Request) {
       .delete()
       .eq('provider_id', providerId)
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (error) return serverError('featured providers', error, 'Could not update featured providers')
     return NextResponse.json({ success: true })
   } catch (err) {
     return NextResponse.json({ error: 'Failed to unfeature provider' }, { status: 500 })

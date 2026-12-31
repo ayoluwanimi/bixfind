@@ -1,17 +1,15 @@
 import { NextResponse } from "next/server"
-import { createClient } from "@/lib/supabase/server"
+import { requireUser, serverError, takeRateLimit, tooManyRequests } from "@/lib/api-guard"
 import { createSubaccount, verifyAccountNumber, getBanks } from "@bixfind/core"
 import { db } from "@/lib/db/supabase-db"
 
 export const runtime = "nodejs"
 
 export async function POST(request: Request) {
+  const { user, denied } = await requireUser()
+  if (denied) return denied
+  if (!takeRateLimit(`subaccount:${user.id}`, 5, 10 * 60_000)) return tooManyRequests()
   try {
-    const supabase = await createClient()
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-    if (authError || !user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-    }
 
     const { data: provider } = await db.from("providers").select("*").eq("id", user.id).single()
     if (!provider) {
@@ -21,8 +19,8 @@ export async function POST(request: Request) {
     const body = await request.json()
     const { bankCode, accountNumber, businessName } = body
 
-    if (!bankCode || !accountNumber) {
-      return NextResponse.json({ error: "bankCode and accountNumber required" }, { status: 400 })
+    if (!/^[0-9A-Za-z]{3,10}$/.test(String(bankCode)) || !/^\d{10}$/.test(String(accountNumber))) {
+      return NextResponse.json({ error: "Enter a valid bank and 10-digit account number" }, { status: 400 })
     }
 
     const verified = await verifyAccountNumber({ accountNumber, bankCode })
@@ -45,16 +43,14 @@ export async function POST(request: Request) {
       accountName: verified.account_name,
     })
   } catch (error) {
-    console.error("POST /api/payments/subaccounts error:", error)
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Subaccount creation failed" },
-      { status: 500 },
-    )
+    return serverError("POST /api/payments/subaccounts", error, "Could not save this bank account")
   }
 }
 
 export async function GET() {
   try {
+    const { denied } = await requireUser()
+    if (denied) return denied
     const banks = await getBanks()
     return NextResponse.json({ banks })
   } catch (error) {

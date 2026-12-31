@@ -19,5 +19,16 @@
   "devDependencies": {
     "turbo": "^2.3.3",
     "typescript": "^5.9.3"
+  },
+  "pnpm": {
+    "overrides": {
+      "form-data@4": "^4.0.6",
+      "nanoid@3": "^3.3.18",
+      "postcss@8": "^8.5.23",
+      "sharp": "^0.35.5",
+      "source-map-js@1": "^1.2.2",
+      "zod@4": "^4.6.6",
+      "semver@7": "^7.8.6"
+    }
   }
 }

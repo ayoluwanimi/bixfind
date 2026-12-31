@@ -108,7 +108,8 @@ export async function POST(request: Request) {
       if (insertErr.code === '23505') {
         return NextResponse.json({ error: 'You already reviewed this booking' }, { status: 409 })
       }
-      return NextResponse.json({ error: `Could not save review: ${insertErr.message}` }, { status: 500 })
+      console.error('review insert:', insertErr)
+      return NextResponse.json({ error: 'Could not save your review' }, { status: 500 })
     }
 
     return NextResponse.json({ success: true })

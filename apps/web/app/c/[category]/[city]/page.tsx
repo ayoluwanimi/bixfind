@@ -1,3 +1,4 @@
+import { jsonForScript } from '@/lib/safe-output'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -71,7 +72,7 @@ export default async function CategoryCityPage({ params }: Props) {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonForScript(jsonLd) }} />
       <header className="bg-white border-b">
         <div className="max-w-5xl mx-auto px-4 py-10">
           <nav className="text-sm text-gray-500 mb-2">

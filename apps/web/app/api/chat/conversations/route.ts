@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server"
+import { takeRateLimit, tooManyRequests, UUID_RE } from "@/lib/api-guard"
+import { getParticipants } from "@/lib/chat-participants"
 import { createClient } from "@/lib/supabase/server"
 
 export const runtime = "nodejs"
@@ -29,20 +31,15 @@ export async function GET() {
 
     // Resolve participant names from users table
     const allIds = [...new Set(data.flatMap((c: any) => [c.customer_id, c.provider_id]))]
-    const { data: users } = await supabase
-      .from("users")
-      .select("id, name, role, avatar_url")
-      .in("id", allIds)
-
-    const userMap = new Map((users ?? []).map((u: any) => [u.id, u]))
+    const userMap = await getParticipants(allIds)
 
     const enriched = data.map((conv: any) => {
       const cu = userMap.get(conv.customer_id)
       const pu = userMap.get(conv.provider_id)
       return {
         ...conv,
-        customer: cu ? { id: cu.id, full_name: cu.name, avatar_url: cu.avatar_url } : { id: conv.customer_id, full_name: "Customer" },
-        provider: pu ? { id: pu.id, full_name: pu.name, avatar_url: pu.avatar_url } : { id: conv.provider_id, full_name: "Provider" },
+        customer: cu ? { id: cu.id, full_name: cu.name || "Customer", avatar_url: cu.avatar_url } : { id: conv.customer_id, full_name: "Customer" },
+        provider: pu ? { id: pu.id, full_name: pu.name || "Provider", avatar_url: pu.avatar_url } : { id: conv.provider_id, full_name: "Provider" },
       }
     })
 
@@ -64,9 +61,10 @@ export async function POST(request: Request) {
     const body = await request.json()
     const { provider_id, booking_id } = body
 
-    if (!provider_id) {
-      return NextResponse.json({ error: "provider_id is required" }, { status: 400 })
+    if (!UUID_RE.test(String(provider_id)) || (booking_id && !UUID_RE.test(String(booking_id)))) {
+      return NextResponse.json({ error: "A valid provider_id is required" }, { status: 400 })
     }
+    if (!takeRateLimit(`conversation:${user.id}`, 20, 10 * 60_000)) return tooManyRequests()
 
     const { data: existing } = await supabase
       .from("conversations")

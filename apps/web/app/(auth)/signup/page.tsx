@@ -12,6 +12,7 @@ import { toast } from 'sonner'
 import { signupSchema, SignupFormData } from '../../../lib/validations'
 import { storage } from '../../../lib/storage'
 import { requestNotificationPermission } from '../../../lib/notifications'
+import { trackEvent } from '@/lib/analytics'
 
 const formVariants = {
   hidden: { opacity: 0, y: 20 },
@@ -111,6 +112,7 @@ export default function Signup() {
           storage.setToken(result.session.access_token)
         }
         toast.success('Account created successfully!')
+        trackEvent('signup', data.userType)
         requestNotificationPermission()
         setTimeout(() => {
           const path = data.userType === 'provider' ? '/provider/today' : '/dashboard'

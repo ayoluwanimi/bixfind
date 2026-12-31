@@ -30,12 +30,14 @@ export default function AuthAwareNav({ links, theme = 'light', showSignUp = true
   const router = useRouter()
   const pathname = usePathname()
   const activePath = currentPath || pathname
-  const [user, setUser] = useState<any>(() => {
-    const u = storage.getUser()
-    const t = storage.getToken()
-    return (u && t) ? u : null
-  })
+  const [user, setUser] = useState<any>(null)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+
+  // Read after the first render so it matches the page built on the server.
+  useEffect(() => {
+    const savedUser = storage.getUser()
+    if (savedUser && storage.getToken()) setUser(savedUser)
+  }, [])
 
   const isActive = (href: string) => {
     if (href === '/') return activePath === '/'

@@ -72,7 +72,7 @@ export async function verifyPayment(
   const res = await paystackFetch<{
     status: boolean
     data: PaystackVerifyData
-  }>(`/transaction/verify/${reference}`)
+  }>(`/transaction/verify/${encodeURIComponent(reference)}`)
   return res.data
 }
 
@@ -167,7 +167,7 @@ export async function verifyAccountNumber(params: {
     status: boolean
     data: { account_name: string; account_number: string }
   }>(
-    `/bank/resolve?account_number=${params.accountNumber}&bank_code=${params.bankCode}`,
+    `/bank/resolve?account_number=${encodeURIComponent(params.accountNumber)}&bank_code=${encodeURIComponent(params.bankCode)}`,
   )
   return res.data
 }

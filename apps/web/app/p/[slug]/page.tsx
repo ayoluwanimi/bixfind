@@ -1,15 +1,24 @@
+import { jsonForScript, safeCssUrl, safeHref } from '@/lib/safe-output'
 import { getProviderTheme, getDensityStyles } from '@bixfind/core'
 import { getTemplateById, getFontPairById, getSectionById } from '@bixfind/design-tokens/src/builder'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import type { Metadata } from 'next'
 import { getBaseUrl } from '@/lib/seo'
+import { inlineImageUrl, inlineImageUrls } from '@/lib/site-assets'
 import MobileNav from './mobile-nav'
+import { getPublishedSite } from './site-data'
 
 function formatPrice(n: unknown): string {
   const num = Number(n)
   if (!num && num !== 0) return ''
   return '₦' + num.toLocaleString('en-NG')
+}
+
+/** Asset URLs are relative, but metadata and JSON-LD need an absolute one. */
+function absoluteUrl(value: string): string {
+  if (!value) return ''
+  return value.startsWith('http') ? value : `${getBaseUrl()}${value}`
 }
 
 interface PageProps {
@@ -19,39 +28,28 @@ interface PageProps {
 // ─── Data ──────────────────────────────────────────────────────
 // Read-only fetch: this renderer NEVER writes to the database, so
 // visiting a provider site cannot mutate their content.
-async function getWebsiteData(slug: string) {
+async function getWebsiteData(slug: string): Promise<Record<string, any> | null> {
+  const data = await getPublishedSite(slug)
+  if (!data) return null
+
+  // Real reviews for this provider (read-only; empty when none exist)
+  let reviews: any[] = []
   try {
     const { createAdminClient } = await import('@/lib/supabase/admin')
     const admin = createAdminClient()
-    const { data, error } = await admin
-      .from('mini_websites')
-      .select('*, providers(business_name, business_phone, business_email, logo_url, address, city, state, description)')
-      .eq('slug', slug)
-      .eq('is_published', true)
-      .limit(1)
-      .single()
+    const provider = Array.isArray(data.providers) ? data.providers[0] : data.providers
+    if (provider) {
+      const { data: reviewRows } = await admin
+        .from('reviews')
+        .select('rating, title, body, created_at, is_verified')
+        .eq('provider_id', data.provider_id)
+        .order('created_at', { ascending: false })
+        .limit(6)
+      reviews = reviewRows || []
+    }
+  } catch {}
 
-    if (error || !data) return null
-
-    // Real reviews for this provider (read-only; empty when none exist)
-    let reviews: any[] = []
-    try {
-      const provider = Array.isArray(data.providers) ? data.providers[0] : data.providers
-      if (provider) {
-        const { data: reviewRows } = await admin
-          .from('reviews')
-          .select('rating, title, body, created_at, is_verified')
-          .eq('provider_id', data.provider_id)
-          .order('created_at', { ascending: false })
-          .limit(6)
-        reviews = reviewRows || []
-      }
-    } catch {}
-
-    return { ...data, reviews }
-  } catch {
-    return null
-  }
+  return { ...data, reviews }
 }
 
 function parseJsonArray(val: any): any[] {
@@ -244,7 +242,11 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     provider?.description ||
     `${businessName} on Bixfind — find and book trusted local services in Nigeria.`
 
-  const ogImage = seo.ogImage || site.banner_url || (hero.backgroundType === 'image' ? hero.backgroundImage : '') || undefined
+  const rawOgImage =
+    seo.ogImage || site.banner_url || (hero.backgroundType === 'image' ? hero.backgroundImage : '') || undefined
+  // A crawler cannot fetch a data URL, so an inline image becomes an absolute
+  // asset URL here instead of being repeated into the head.
+  const ogImage = absoluteUrl(inlineImageUrl(rawOgImage, slug)) || undefined
 
   const title = seo.title || `${businessName} | Bixfind`
   const ogDescription =
@@ -323,9 +325,17 @@ export default async function PublicProfilePage({ params }: PageProps) {
     blocks = overlayProviderData(blocks, site, provider)
   }
 
+  // Inline images become cacheable URLs and the row loses its block payload,
+  // so the browser is not sent the same bytes twice. logo_url and banner_url
+  // are rewritten by the deep copy below.
+  blocks = inlineImageUrls(blocks, slug)
   const visibleBlocks = blocks.filter((b: any) => b.visible)
+  const logoUrl = inlineImageUrl(site.logo_url || provider?.logo_url, slug)
+  // Draft content is never rendered and must not travel to the browser.
+  const siteForRender = inlineImageUrls({ ...site, blocks: null, draft_blocks: null }, slug)
+  const providerForRender = provider ? inlineImageUrls(provider, slug) : provider
   const websiteForNav = {
-    logo_url: site.logo_url || provider?.logo_url || '',
+    logo_url: logoUrl,
     business_name: businessName,
     display_name: businessName,
     slug: site.slug,
@@ -338,7 +348,7 @@ export default async function PublicProfilePage({ params }: PageProps) {
     '@id': siteUrl,
     name: businessName,
     ...(site.tagline || site.hero_tagline || provider?.description ? { description: site.tagline || site.hero_tagline || provider?.description } : {}),
-    ...(site.logo_url || provider?.logo_url ? { image: site.logo_url || provider?.logo_url } : {}),
+    ...(logoUrl ? { image: absoluteUrl(logoUrl) } : {}),
     ...((site.phone || provider?.business_phone || site.email || provider?.business_email) ? { telephone: site.phone || provider?.business_phone, email: site.email || provider?.business_email } : {}),
     ...((site.address || provider?.address || provider?.city || provider?.state) ? { address: { '@type': 'PostalAddress', streetAddress: site.address || provider?.address, addressLocality: provider?.city, addressRegion: provider?.state, addressCountry: 'NG' } } : {}),
     url: siteUrl,
@@ -364,7 +374,7 @@ export default async function PublicProfilePage({ params }: PageProps) {
 
   return (
     <div className="min-h-screen" style={{ fontFamily: theme.fontFamily }}>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonForScript(jsonLd) }} />
       <MobileNav
         slug={slug}
         navLinks={visibleBlocks
@@ -387,8 +397,8 @@ export default async function PublicProfilePage({ params }: PageProps) {
               block={block}
               theme={theme}
               density={density}
-              site={site}
-              provider={provider}
+              site={siteForRender}
+              provider={providerForRender}
               businessName={businessName}
               slug={slug}
             />
@@ -457,7 +467,7 @@ export default async function PublicProfilePage({ params }: PageProps) {
             return (
               <div className="flex items-center justify-center gap-4 mb-4 text-white/50 flex-wrap">
                 {socialLinks.map((link) => (
-                  <a key={link.label} href={link.url} target="_blank" rel="noopener noreferrer" className={`transition-colors ${link.color}`} aria-label={link.label}>
+                  <a key={link.label} href={safeHref(link.url)} target="_blank" rel="noopener noreferrer" className={`transition-colors ${link.color}`} aria-label={link.label}>
                     {link.icon}
                   </a>
                 ))}
@@ -511,9 +521,9 @@ function RenderBlock({
   slug: string
 }) {
   const content = block.content || {}
-  const bgImage = content.backgroundType === 'image' && content.backgroundImage ? String(content.backgroundImage) : null
+  const bgImage = content.backgroundType === 'image' && safeCssUrl(content.backgroundImage)
   const heroBg = bgImage
-    ? `url(${bgImage}) center/cover no-repeat`
+    ? `url("${bgImage}") center/cover no-repeat`
     : `linear-gradient(135deg, ${theme.palette[0]}, ${theme.palette[2] || theme.palette[0]})`
 
   switch (block.sectionId || block.section_id) {
@@ -541,7 +551,7 @@ function RenderBlock({
             </h1>
             {tagline && <p className="text-lg sm:text-xl text-white/80 mb-6">{tagline}</p>}
             {(content.ctaText || site.phone || provider?.business_phone) && (
-              <a href={ctaLink} className="inline-block px-8 py-3 bg-white text-gray-900 rounded-lg font-semibold hover:bg-gray-100">
+              <a href={safeHref(ctaLink)} className="inline-block px-8 py-3 bg-white text-gray-900 rounded-lg font-semibold hover:bg-gray-100">
                 {ctaText}
               </a>
             )}

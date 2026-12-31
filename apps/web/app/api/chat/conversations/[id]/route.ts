@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { getParticipants } from "@/lib/chat-participants"
 import { createClient } from "@/lib/supabase/server"
 
 export const runtime = "nodejs"
@@ -27,14 +28,9 @@ export async function GET(
     }
 
     // Try to resolve participant names from users table (where app stores profiles)
-    const participantIds = [conv.customer_id, conv.provider_id]
-    const { data: users } = await supabase
-      .from("users")
-      .select("id, name, role, avatar_url")
-      .in("id", participantIds)
-
-    const customerUser = users?.find((u: any) => u.id === conv.customer_id)
-    const providerUser = users?.find((u: any) => u.id === conv.provider_id)
+    const users = await getParticipants([conv.customer_id, conv.provider_id])
+    const customerUser = users.get(conv.customer_id)
+    const providerUser = users.get(conv.provider_id)
 
     const data = {
       ...conv,

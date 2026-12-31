@@ -1,3 +1,5 @@
+import { serverError, UUID_RE } from '@/lib/api-guard'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 
@@ -6,46 +8,48 @@ export async function GET(request: Request) {
   const providerId = searchParams.get('provider_id')
   const slug = searchParams.get('slug')
 
+  if (!providerId && !slug) {
+    return NextResponse.json({ error: 'provider_id or slug required' }, { status: 400 })
+  }
+
   try {
-    const supabase = await createClient()
-
-    let query = supabase.from('products').select('*').eq('is_active', true)
-
-    if (providerId) {
-      query = query.eq('provider_id', providerId)
-    } else if (slug) {
-      const { data: user } = await supabase
-        .from('users')
-        .select('id')
-        .eq('id', slug)
-        .maybeSingle()
-      if (user) {
-        query = query.eq('provider_id', user.id)
+    // Resolve a site address to its owner. An unknown one has no products; it
+    // must not fall through to everybody's.
+    let ownerId = providerId || ''
+    if (!ownerId && slug) {
+      if (UUID_RE.test(slug)) {
+        ownerId = slug
       } else {
-        const { data: website } = await supabase
+        const { data: site } = await createAdminClient()
           .from('mini_websites')
-          .select('user_id')
-          .eq('company_name', slug)
+          .select('*')
+          .eq('slug', slug.toLowerCase().trim())
+          .eq('is_published', true)
           .maybeSingle()
-        if (website) query = query.eq('provider_id', website.user_id)
+        ownerId = site?.provider_id || site?.user_id || ''
       }
-    } else {
-      return NextResponse.json({ error: 'provider_id or slug required' }, { status: 400 })
     }
+    if (!UUID_RE.test(ownerId)) return NextResponse.json({ data: [] })
+
+    const query = createAdminClient()
+      .from('products')
+      .select('*')
+      .eq('is_active', true)
+      .eq('provider_id', ownerId)
 
     const { data, error } = await query.order('created_at', { ascending: false })
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (error) return serverError('products', error, 'Could not complete this request')
 
-    const normalized = (data || []).map((p: Record<string, unknown>) => ({
+    // What the provider paid for stock, and private notes, stay private.
+    const normalized = (data || []).map(({ metadata: _m, cost_price: _c, ...p }: Record<string, unknown>) => ({
       ...p,
       image: p.image || p.image_url || '',
     }))
 
     return NextResponse.json({ data: normalized })
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err)
-    return NextResponse.json({ error: msg, data: [] }, { status: 500 })
+    return serverError('products', err, 'Could not complete this request')
   }
 }
 
@@ -66,11 +70,10 @@ export async function POST(request: Request) {
       image: body.image || '',
     }).select().single()
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (error) return serverError('products', error, 'Could not complete this request')
     return NextResponse.json({ data })
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err)
-    return NextResponse.json({ error: msg }, { status: 500 })
+    return serverError('products', err, 'Could not complete this request')
   }
 }
 
@@ -90,11 +93,10 @@ export async function PUT(request: Request) {
       image: body.image || '',
     }).eq('id', body.id).eq('provider_id', user.id).select().single()
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (error) return serverError('products', error, 'Could not complete this request')
     return NextResponse.json({ data })
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err)
-    return NextResponse.json({ error: msg }, { status: 500 })
+    return serverError('products', err, 'Could not complete this request')
   }
 }
 
@@ -110,10 +112,9 @@ export async function DELETE(request: Request) {
 
     const { error } = await supabase.from('products').delete().eq('id', id).eq('provider_id', user.id)
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (error) return serverError('products', error, 'Could not complete this request')
     return NextResponse.json({ success: true })
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err)
-    return NextResponse.json({ error: msg }, { status: 500 })
+    return serverError('products', err, 'Could not complete this request')
   }
 }

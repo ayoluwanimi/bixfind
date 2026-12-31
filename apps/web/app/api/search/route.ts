@@ -182,17 +182,8 @@ export async function GET(request: Request) {
     const intentCategory = classifyIntent(q)
     const effectiveCategory = category || intentCategory
 
-    // ─── Step 3: Search across providers + mini_websites + users ───
+    // ─── Step 3: Search published provider websites. Never the users table: it holds customers too ───
     let cards: ProviderCard[] = []
-
-    // Build ILIKE conditions using expanded terms
-    // Search: business_name, services JSON, mini_websites title/tagline/category/blocks
-    const orConditions = expandedTerms
-      .map(term => {
-        const safe = encodeURIComponent(`%${term}%`)
-        return `business_name.ilike.${safe}`
-      })
-      .join(",")
 
     // 3a: Search providers table — skip (mini_websites covers all with proper slugs)
 
@@ -247,43 +238,6 @@ export async function GET(request: Request) {
               isVerified: false,
               badges: [],
               thumbnailUrl: site.logo_url || "",
-            })
-          }
-        }
-      }
-    } catch {
-      // Silent fallback
-    }
-
-    // 3c: Search users table (business_name / name)
-    try {
-      const userOrConditions = expandedTerms
-        .map(term => {
-          const safe = encodeURIComponent(`%${term}%`)
-          return `name.ilike.${safe},kyc_business_name.ilike.${safe}`
-        })
-        .join(",")
-
-      if (userOrConditions) {
-        const { data: users } = await admin
-          .from("users")
-          .select("id, name, kyc_business_name, avatar_url")
-          .or(userOrConditions)
-          .limit(100)
-
-        if (users && users.length > 0) {
-          for (const u of users) {
-            if (cards.some(c => c.id === u.id)) continue
-            cards.push({
-              id: u.id,
-              slug: u.id,
-              businessName: u.kyc_business_name || u.name || "Provider",
-              primaryCategory: effectiveCategory || "General",
-              rating: 0,
-              reviewCount: 0,
-              isVerified: false,
-              badges: [],
-              thumbnailUrl: u.avatar_url || "",
             })
           }
         }

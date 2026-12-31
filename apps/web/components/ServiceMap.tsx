@@ -3,6 +3,11 @@
 import { useEffect, useState, useRef } from 'react'
 import { MapPin, Navigation, Locate, Map } from 'lucide-react'
 
+/** Leaflet popups take raw HTML, and these values are typed by providers. */
+function escapeHtml(value: unknown): string {
+  return String(value ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+}
+
 interface Provider {
   id: string
   name: string
@@ -149,16 +154,16 @@ export default function ServiceMap({
         .bindPopup(`
           <div style="min-width:180px;font-family:system-ui,-apple-system,sans-serif">
             <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
-              ${provider.logo_url ? `<img src="${provider.logo_url}" style="width:32px;height:32px;border-radius:50%;object-fit:cover" onerror="this.style.display='none'" />` : ''}
+              ${provider.logo_url ? `<img src="${escapeHtml(provider.logo_url)}" style="width:32px;height:32px;border-radius:50%;object-fit:cover" onerror="this.style.display='none'" />` : ''}
               <div>
-                <strong style="font-size:14px">${provider.name}</strong>
+                <strong style="font-size:14px">${escapeHtml(provider.name)}</strong>
                 ${provider.is_verified ? '<span style="color:#10B981;font-size:10px">✓ Verified</span>' : ''}
               </div>
             </div>
-            <span style="color:#6B7280;font-size:12px">${provider.service}</span><br/>
-            ${provider.address ? `<span style="font-size:11px;color:#9CA3AF">${provider.address}</span><br/>` : ''}
-            ${provider.rating ? `<span style="font-size:12px">★ ${provider.rating}</span><br/>` : ''}
-            <a href="/p/${provider.slug || provider.id}" style="display:inline-block;margin-top:6px;padding:4px 10px;background:linear-gradient(135deg,#3B82F6,#8B5CF6);color:white;border-radius:6px;font-size:12px;text-decoration:none">Visit Website</a>
+            <span style="color:#6B7280;font-size:12px">${escapeHtml(provider.service)}</span><br/>
+            ${provider.address ? `<span style="font-size:11px;color:#9CA3AF">${escapeHtml(provider.address)}</span><br/>` : ''}
+            ${provider.rating ? `<span style="font-size:12px">★ ${escapeHtml(provider.rating)}</span><br/>` : ''}
+            <a href="/p/${encodeURIComponent(provider.slug || provider.id)}" style="display:inline-block;margin-top:6px;padding:4px 10px;background:linear-gradient(135deg,#3B82F6,#8B5CF6);color:white;border-radius:6px;font-size:12px;text-decoration:none">Visit Website</a>
           </div>
         `)
 

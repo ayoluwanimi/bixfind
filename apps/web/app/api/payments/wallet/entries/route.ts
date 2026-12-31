@@ -1,33 +1,23 @@
-import { NextResponse } from "next/server"
-import { createClient } from "@/lib/supabase/server"
-import { getWalletEntries } from "@/lib/payments/wallet-db"
+import { NextResponse } from 'next/server'
+import { intParam, requireUser, serverError, UUID_RE } from '@/lib/api-guard'
+import { getWalletEntries } from '@/lib/payments/wallet-db'
 
-export const runtime = "nodejs"
+export const runtime = 'nodejs'
 
 export async function GET(request: Request) {
+  const { user, denied } = await requireUser()
+  if (denied) return denied
   try {
-    const supabase = await createClient()
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-    if (authError || !user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-    }
-
     const { searchParams } = new URL(request.url)
-    const limit = Math.min(parseInt(searchParams.get("limit") ?? "20", 10), 50)
-    const cursor = searchParams.get("cursor") ?? undefined
-
-    const result = await getWalletEntries({
-      profileId: user.id,
-      limit,
-      cursor,
-    })
-
-    return NextResponse.json(result)
-  } catch (error) {
-    console.error("GET /api/payments/wallet/entries error:", error)
+    const cursor = searchParams.get('cursor') ?? ''
     return NextResponse.json(
-      { error: "Failed to fetch wallet entries" },
-      { status: 500 },
+      await getWalletEntries({
+        profileId: user.id,
+        limit: intParam(searchParams.get('limit'), 20, 1, 50),
+        cursor: UUID_RE.test(cursor) ? cursor : undefined,
+      }),
     )
+  } catch (error) {
+    return serverError('GET /api/payments/wallet/entries', error, 'Failed to fetch wallet entries')
   }
 }
